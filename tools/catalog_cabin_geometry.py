@@ -45,15 +45,15 @@ MATERIALS["pet_screen"] = ([0.10, 0.22, 0.19, 0.48], 0, 0.94)
 MATERIALS["pet_zip_tape"] = ([0.080, 0.142, 0.128, 1], 0, 0.72)
 MATERIALS["pet_zip"] = ([0.46, 0.53, 0.44, 1], 0.25, 0.63)
 
-PET_DOOR_ARCH = .44
+MATERIALS["pet_pivot"] = ([0.49, 0.58, 0.54, 1], .36, .58)
+
 PET_DOOR_RISE = .140
-PET_SHADE_BOW = .68
-PET_CROSS_SEGMENTS = 16
+PET_CROSS_SEGMENTS = 12
 
 
 def small_pet_sill(x, y, z):
-    """Dip the entry lip at the nose and leave the shell by the docks untouched."""
-    t = min(1, max(0, (-.138-x)/.058))
+    """Dip each entry lip while keeping the shell high along the side docks."""
+    t = min(1, max(0, (abs(x+.025)-.113)/.058))
     return x, y - .036*t*t*(3-2*t), z
 
 
@@ -63,11 +63,9 @@ class SmallPetCanopy:
         self.sides = sorted(border)
         self.front = self.sides[0][0] + .002
         self.rear = self.sides[-1][0] - .002
-        self.slices = sorted({PET_DOOR_ARCH, PET_SHADE_BOW, *(i/16 for i in range(17)),
-                              *((x-self.front)/(self.rear-self.front)
-                                for x, _, _ in self.sides if self.front < x < self.rear)})
-        front_slices = [t for t in self.slices if t <= PET_DOOR_ARCH]
-        self.closed = [(t/PET_DOOR_ARCH, self.door_row(t)) for t in front_slices]
+        middle_x, middle_y, _ = self.section(.5)
+        self.pivot = (middle_x, middle_y + .014, 0)
+        self.arch = (.48, .52)
 
     def section(self, t):
         x = self.front + (self.rear-self.front)*t
@@ -76,58 +74,82 @@ class SmallPetCanopy:
         ratio = (x-a)/(b-a)
         return x, ay+(by-ay)*ratio-.001, az+(bz-az)*ratio-.002
 
-    def point(self, t, step, rise):
+    def mesh_row(self, t):
         x, y, half = self.section(t)
-        angle = math.pi*step/PET_CROSS_SEGMENTS
-        bow = math.sin(angle) if 0 < step < PET_CROSS_SEGMENTS else 0
-        return x, y+rise*bow, -half*math.cos(angle)
+        progress = min(1., t/self.arch[0], (1-t)/(1-self.arch[1]))
+        rise = PET_DOOR_RISE * math.sin(math.pi/2*progress)**.80
+        return [(x, y + rise * math.sin(math.pi*i/PET_CROSS_SEGMENTS),
+                 -half * math.cos(math.pi*i/PET_CROSS_SEGMENTS))
+                for i in range(PET_CROSS_SEGMENTS+1)]
 
-    def door_row(self, t):
-        rise = PET_DOOR_RISE * math.sin(math.pi/2*t/PET_DOOR_ARCH)**.80
-        return [self.point(t, step, rise) for step in range(PET_CROSS_SEGMENTS+1)]
+    def entrance(self, rear):
+        start, stop = (1., self.arch[1]) if rear else (0., self.arch[0])
+        result = {start+(stop-start)*i/8 for i in range(9)}
+        result.update((x-self.front)/(self.rear-self.front)
+                      for x, _, _ in self.sides if min(start, stop) < (x-self.front)/(self.rear-self.front) < max(start, stop))
+        return [((t-start)/(stop-start), self.mesh_row(t))
+                for t in sorted(result, reverse=rear)]
 
-    def roof(self, spread, shade):
-        def row(reference):
-            points = []
-            for step in range(PET_CROSS_SEGMENTS+1):
-                t = reference
-                if 0 < step < PET_CROSS_SEGMENTS and PET_DOOR_ARCH < reference < 1:
-                    bow = math.sin(math.pi*step/PET_CROSS_SEGMENTS)
-                    seam = PET_SHADE_BOW + (shade-PET_SHADE_BOW)*bow
-                    if reference <= PET_SHADE_BOW:
-                        t = PET_DOOR_ARCH + (seam-PET_DOOR_ARCH)*(reference-PET_DOOR_ARCH)/(PET_SHADE_BOW-PET_DOOR_ARCH)
-                    else:
-                        t = seam + (1-seam)*(reference-PET_SHADE_BOW)/(1-PET_SHADE_BOW)
-                aft = (t-PET_DOOR_ARCH)/(1-PET_DOOR_ARCH)
-                rise = PET_DOOR_RISE*math.cos(math.pi/2*aft)**.72 + spread*math.sin(math.pi*aft)
-                points.append(self.point(t, step, rise))
-            return points
+    def fixed_mesh(self, parts):
+        pet_panel_strip(parts["pet_screen"], *(self.mesh_row(t) for t in self.arch))
+        for rear in (False, True):
+            pet_zip_outline(parts["pet_zip_tape"], [row for _, row in self.entrance(rear)], .0036)
 
-        roof = group("pet_screen", "pet_fabric", "canopy_rib")
-        aft_slices = [t for t in self.slices if t >= PET_DOOR_ARCH]
-        rows = [row(reference) for reference in aft_slices]
-        for reference, fore, aft in zip(aft_slices, rows, rows[1:]):
-            name = "pet_screen" if reference < PET_SHADE_BOW else "pet_fabric"
-            pet_panel_strip(roof[name], fore, aft)
-        roof["canopy_rib"].tube(row(PET_SHADE_BOW), .0032, (1, 0, 0), sides=8)
-        roof["canopy_rib"].tube(row(.84), .0026, (1, 0, 0), sides=8)
-        return roof
+        middle_x, middle_y, half = self.section(.5)
+        for side in (-1, 1):
+            # A pair of short coaxial hubs anchors the bows without a bar inside the pod.
+            parts["pet_zip_tape"].box((middle_x, middle_y-.012, side*(half-.004)), (.038, .036, .012))
+            parts["pet_pivot"].beam((middle_x, self.pivot[1], side*(half-.007)),
+                                    (middle_x, self.pivot[1], side*(half+.012)), .011, sides=10)
+            parts["pet_zip"].beam((middle_x, self.pivot[1], side*(half+.011)),
+                                  (middle_x, self.pivot[1], side*(half+.014)), .004, sides=8)
 
-    def door(self, progress):
-        """Take up the unzipped panel into a low roll in front of its sewn hem."""
+    def shade_row(self, angle):
+        x, y, z = self.pivot
+        t = math.radians(angle)
+        radius = PET_DOOR_RISE + .005
+        return [(x - radius*math.sin(phi)*math.sin(t), y + radius*math.sin(phi)*math.cos(t),
+                 z - .155*math.cos(phi))
+                for phi in (math.pi*i/PET_CROSS_SEGMENTS for i in range(PET_CROSS_SEGMENTS+1))]
+
+    def shade(self, angles):
+        """Sew one continuous shade between the ribs of the transverse fan hinge."""
+        pieces = group("pet_fabric")
+        fabric = pieces["pet_fabric"]
+        for a, b in zip(angles, angles[1:]):
+            # Two intermediate sections keep the skin near the circular rib sweep.
+            rows = [self.shade_row(a+(b-a)*j/3) for j in range(4)]
+            for fore, aft in zip(rows, rows[1:]):
+                fabric.triangle(fore[0], fore[1], aft[1])
+                for i in range(1, PET_CROSS_SEGMENTS-1):
+                    fabric.quad(fore[i], fore[i+1], aft[i+1], aft[i])
+                fabric.triangle(fore[-2], fore[-1], aft[-2])
+        return pieces
+
+    def bow(self, angle):
+        parts = group("canopy_rib")
+        parts["canopy_rib"].tube(self.shade_row(angle), .0028, (1, 0, 0), sides=6)
+        return parts
+
+    def door(self, entrance, rear, progress):
+        """Take up each separate flap into an outward roll at its fixed hem."""
         rows = []
-        front = self.closed[0][1]
-        for distance, closed in self.closed:
+        front = entrance[0][1]
+        outward = 1 if rear else -1
+        # Gather the released sides inward first so they clear the zipper tape.
+        retract = progress
+        gather = math.sin(math.pi*progress/2)
+        lift_off = .005*math.sin(math.pi*progress)
+        for distance, closed in entrance:
             angle = 2*math.pi*distance
-            forward = .009*(1-math.cos(angle)) + .008*distance
+            extend = .009*(1-math.cos(angle)) + .008*distance
             lift = .008*math.sin(angle) + .007*distance
-            swing = .014*math.sin(math.pi*progress)*distance
             row = []
             for (x, y, z), (nose, hem, hinge_z) in zip(closed, front):
                 parked_z = hinge_z*(1-.08*distance)
-                row.append((x*(1-progress)+(nose-forward)*progress-swing,
-                            y*(1-progress)+(hem+lift)*progress,
-                            z*(1-progress)+parked_z*progress))
+                row.append((x*(1-retract)+(nose+outward*extend)*retract,
+                            y*(1-retract)+(hem+lift)*retract+lift_off*distance,
+                            z*(1-gather)+parked_z*gather))
             rows.append(row)
 
         pet_door = group("pet_screen", "pet_zip_tape", "pet_zip")
@@ -136,10 +158,9 @@ class SmallPetCanopy:
                 is_edge = strip == len(rows)-2 or i in (0, PET_CROSS_SEGMENTS-1)
                 material = "pet_zip_tape" if is_edge else "pet_screen"
                 pet_door[material].quad(fore[i], fore[i+1], aft[i+1], aft[i])
-        # Paired zipper sliders move with the front flap.
         for side in (-1, 1):
             x, y, z = rows[-1][PET_CROSS_SEGMENTS//2 + side]
-            pet_door["pet_zip"].box((x-.003, y+.003, z), (.008, .004, .011))
+            pet_door["pet_zip"].box((x+.003*outward, y+.003, z), (.008, .004, .011))
         return pet_door
 
 
@@ -154,16 +175,22 @@ def pet_zip_outline(geometry, rows, radius):
 
 
 def small_pet_canopy(parts, rim, motion):
-    canopy_shape = SmallPetCanopy(rim)
-    parts["pet_zip_tape"] = Geometry()
-    pet_zip_outline(parts["pet_zip_tape"], [row for _, row in canopy_shape.closed], .0036)
-    frames = tuple(canopy_shape.roof(spread, shade)
-                   for spread, shade in ((-.019, .93), (0, .77), (.012, .51)))
+    assembly = SmallPetCanopy(rim)
+    parts.update(group("pet_screen", "pet_zip_tape", "pet_zip", "pet_pivot"))
+    assembly.fixed_mesh(parts)
+    angles = ((-1., -4., -7.), (-1., -10., -20.), (-1., -17., -34.))
+    doors = [(rear, assembly.entrance(rear)) for rear in (False, True)]
     if motion is not None:
-        motion["roof_frames"] = frames
-        motion["door_frames"] = tuple(canopy_shape.door(phase/4) for phase in range(5))
+        motion["shade_frames"] = tuple(assembly.shade(pose) for pose in angles)
+        motion["shade_bows"] = (assembly.pivot, assembly.bow(0), tuple(zip(*angles)))
+        motion["door_frames"] = [tuple(assembly.door(entrance, rear, progress)
+                                       for progress in (0., .23, .60, 1.))
+                                 for rear, entrance in doors]
         return
-    for shape in (frames[-1], canopy_shape.door(0)):
+
+    shapes = [assembly.shade(angles[-1]), *(assembly.bow(angle) for angle in angles[-1]),
+              *(assembly.door(entrance, rear, 0.) for rear, entrance in doors)]
+    for shape in shapes:
         for material, geometry in shape.items():
             target = parts.setdefault(material, Geometry())
             target.vertices.extend(geometry.vertices)
@@ -178,18 +205,25 @@ def pet_cabin(cabin_id, low, *, motion=None):
     }[cabin_id]
     parts = group("pet_fabric", "pet_mesh", "upholstery", "canopy_rib", "guard_release")
     height = rim_height + 0.028 if low else rim_height
-    # The slim side-mounted pod tucks over the receiver with a shallower sill.
-    floor, shoulder, pad = (0.058, 0.078, 0.077) if cabin_id == "S02" else (0.045, 0.070, 0.070)
-    rim = shell_loft(parts["pet_fabric"], [
-        (center, floor, 0, length - 0.061, width - 0.042, 0.050),
-        (center, shoulder, 0, length - 0.026, width - 0.026, 0.065),
+    small = cabin_id == "S02"
+    floor, shoulder = (.058, .078) if small else (.045, .070)
+    sections = [
+        (center, floor, 0, length - .061, width - .042, .050),
+        (center, shoulder, 0, length - .026, width - .026, .065),
         (center, height, 0, length, width, 0.075),
-    ], inner=parts["upholstery"], rim_shape=small_pet_sill if cabin_id == "S02" else None)
+    ]
+    if small:
+        # Drop the main floor between the rails. The ledge stays above the side receivers.
+        sections[:0] = [(.004, -.104, 0, .280, .212, .043),
+                        (center, .055, 0, .294, .216, .048)]
+    rim = shell_loft(parts["pet_fabric"], sections, inner=parts["upholstery"],
+                     rim_shape=small_pet_sill if small else None)
     rim_tube(parts["pet_mesh"], rim, 0.005)
-    rounded_pad(parts["upholstery"], center, pad, length - 0.079, width - 0.059, depth=0.023)
-    if cabin_id == "S02":
+    if small:
+        rounded_pad(parts["upholstery"], .004, -.084, .254, .182, depth=.020, radius=.032)
         small_pet_canopy(parts, rim, motion)
         return parts
+    rounded_pad(parts["upholstery"], center, .070, length - .079, width - .059, depth=.023)
     if low:
         return parts
 

@@ -59,11 +59,11 @@ class Cabin:
             target = self.add_part(key, parts, origin=pivot, translation=pivot, rotation=attitudes[initial])
         self.control(key, label, options, initial, [(target, "rotation", steps(len(options)), attitudes)])
 
-    def cloth(self, key, label, options, frames, initial, *, transition_ms=None):
+    def cloth(self, key, label, options, frames, initial, *, transition_ms=None, tracks=()):
         ordered = [i for i in range(len(frames)) if i != initial]
         node = self.add_part(key, frames[initial], morphs=[frames[i] for i in ordered])
         weights = [(float(i == target),) for i in range(len(frames)) for target in ordered]
-        self.control(key, label, options, initial, [(node, "weights", steps(len(frames)), weights)])
+        self.control(key, label, options, initial, [*tracks, (node, "weights", steps(len(frames)), weights)])
         if transition_ms is not None:
             self.entry["controls"][-1]["transitionMs"] = transition_ms
 
@@ -97,8 +97,16 @@ def add_pet(cabin, cabin_id, low):
     body = pet_cabin(cabin_id, low, motion=motion)
     cabin.body(body)
     if cabin_id == "S02":
-        cabin.cloth("cover", "通风篷", ("收起", "半开", "全开"), motion["roof_frames"], 2)
-        cabin.cloth("door", "拉链门", ("关闭", "打开"), motion["door_frames"], 0, transition_ms=480)
+        pivot, bow, angles = motion["shade_bows"]
+        tracks = []
+        for i, detents in enumerate(angles):
+            attitudes = [rotation(AXIS_Z, degrees) for degrees in detents]
+            rib = cabin.add_part(f"ShadeBow{i}", bow, origin=pivot, translation=pivot, rotation=attitudes[-1])
+            tracks.append((rib, "rotation", steps(len(detents)), attitudes))
+        cabin.cloth("cover", "遮阳篷", ("收起", "半开", "全开"), motion["shade_frames"], 2,
+                    transition_ms=400, tracks=tracks)
+        for key, label, frames in zip(("door", "rearDoor"), ("前拉链门", "后拉链门"), motion["door_frames"]):
+            cabin.cloth(key, label, ("关闭", "打开"), frames, 0, transition_ms=480)
         return
     if not low:
         open_hood(cabin, "cover", "通风篷", *motion["cover"])
