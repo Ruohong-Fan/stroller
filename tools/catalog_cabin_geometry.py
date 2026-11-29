@@ -47,7 +47,6 @@ MATERIALS.update({
     "pet_zip": ([.48, .51, .46, 1], .25, .63),
     "pet_pivot": ([.27, .31, .28, 1], .36, .57),
     "pet_crown": ([.067, .086, .077, 1], 0, .89),
-    "pet_hood_rib": ([.125, .153, .136, 1], .14, .68),
     "pet_handle_arm": ([.12, .15, .14, 1], .22, .55),
     "pet_handle_grip": ([.040, .052, .048, 1], 0, .80),
 })
@@ -67,7 +66,6 @@ class SmallPetCanopy:
         self.rear = self.sides[-1][0] - .002
         middle_x, middle_y, _ = self.section(.5)
         self.pivot = (middle_x, middle_y + .037, 0)
-        self.arch = (.483, .517)
         self.rear_shoulder = .75
 
     def section(self, t):
@@ -79,13 +77,13 @@ class SmallPetCanopy:
 
     def mesh_row(self, t):
         x, y, half = self.section(t)
-        progress = min(1., t/self.arch[0])
+        progress = min(1., 2*t)
         rise = PET_DOOR_RISE * (.78*progress + .22*math.sin(math.pi/2*progress))
-        if t > self.arch[1]:
+        if t > .5:
             # Keep headroom on the rear side before blending into the rim.
             shoulder_x = self.section(self.rear_shoulder)[0]
             offset = min(x, shoulder_x) - self.pivot[0]
-            rise = math.sqrt(PET_DOOR_RISE**2 - offset**2) - .009*min(1., (t-self.arch[1])/.07)
+            rise = math.sqrt(PET_DOOR_RISE**2 - offset**2) - .009*min(1., (t-.5)/.07)
             if t > self.rear_shoulder:
                 rise *= (1-t) / (1-self.rear_shoulder)
         return [(x, y + rise * math.sin(math.pi*i/PET_CROSS_SEGMENTS),
@@ -93,8 +91,10 @@ class SmallPetCanopy:
                 for i in range(PET_CROSS_SEGMENTS+1)]
 
     def entrance(self, rear):
-        start, stop = (1., self.arch[1]) if rear else (0., self.arch[0])
-        result = {start+(stop-start)*i/8 for i in range(9)}
+        start, stop = (1., .5) if rear else (0., .5)
+        # Each door carries its own narrow zipper tape to the shared center seam.
+        tape_start = stop + (.003 if rear else -.003)/(self.rear-self.front)
+        result = {tape_start, *(start+(tape_start-start)*i/8 for i in range(8)), stop}
         if rear:
             result.add(self.rear_shoulder)
         result.update((x-self.front)/(self.rear-self.front)
@@ -103,10 +103,11 @@ class SmallPetCanopy:
                 for t in sorted(result, reverse=rear)]
 
     def fixed_mesh(self, parts):
-        pet_panel_strip(parts["pet_crown"], *(self.mesh_row(t) for t in self.arch))
-        parts["pet_hood_rib"].tube(self.mesh_row(.5), .0048, (1, 0, 0), sides=8)
-        for rear in (False, True):
-            pet_zip_outline(parts["pet_zip_tape"], [row for _, row in self.entrance(rear)], .0036)
+        # Only the rim-side zipper tracks are fixed. The center tapes roll
+        # with their panels, leaving the opening clear with both doors open.
+        hems = [row for _, row in self.entrance(False)] + [row for _, row in self.entrance(True)][-2::-1]
+        for side in (0, -1):
+            parts["pet_zip_tape"].tube([row[side] for row in hems], .0036, (0, 1, 0), sides=6)
 
         middle_x, middle_y, half = self.section(.5)
         for side in (-1, 1):
@@ -172,19 +173,9 @@ class SmallPetCanopy:
         return pet_door
 
 
-def pet_panel_strip(geometry, fore, aft):
-    for i in range(len(fore)-1):
-        geometry.quad(fore[i], fore[i+1], aft[i+1], aft[i])
-
-
-def pet_zip_outline(geometry, rows, radius):
-    path = [*(row[0] for row in rows[:-1]), *rows[-1], *(row[-1] for row in reversed(rows[:-1]))]
-    geometry.tube(path, radius, (0, 1, 0), sides=6)
-
-
 def small_pet_canopy(parts, rim, motion):
     assembly = SmallPetCanopy(rim)
-    parts.update(group("pet_crown", "pet_hood_rib", "pet_zip_tape", "pet_zip", "pet_pivot"))
+    parts.update(group("pet_zip_tape", "pet_zip", "pet_pivot"))
     assembly.fixed_mesh(parts)
     doors = [(rear, assembly.entrance(rear)) for rear in (False, True)]
     if motion is not None:
