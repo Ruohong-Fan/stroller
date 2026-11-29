@@ -9,7 +9,6 @@ from create_d02_double_seat import Geometry, port_position
 
 # Body offsets preserve each named receiver while clearing the sloping rails.
 SINGLE_BODY_OFFSETS = {
-    ("S02", 380): (0.000, 0.090),
     ("S03", 550): (-0.045, 0.075),
     ("S04", 650): (-0.060, 0.090),
     ("S10", 650): (-0.045, 0.135),
@@ -144,12 +143,14 @@ def add_adult_footrest(doc, binary, name, width, centers, level):
 
 
 def build_single(doc, binary, spec, width, centers, level):
-    from catalog_modeling import DUAL_DOCK_CABINS, add_aux_mount, add_load_docks, add_static_cabin
+    from catalog_modeling import (
+        DUAL_DOCK_CABINS, SMALL_PET_BODY_LIFT, add_aux_mount, add_load_docks, add_static_cabin,
+    )
 
     cabin_id = spec["id"]
     station = {"S01": "H", "S15": "L"}.get(cabin_id, "M")
     name = cabin_id + "_Cabin"
-    shift = SINGLE_BODY_OFFSETS.get((cabin_id, width), (0, 0))
+    shift = (0, SMALL_PET_BODY_LIFT) if cabin_id == "S02" else SINGLE_BODY_OFFSETS.get((cabin_id, width), (0, 0))
     profile = {"S05": "sitting", "S15": "paired"}.get(cabin_id, "standard")
     add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station,
                      shift=shift, profile=profile)

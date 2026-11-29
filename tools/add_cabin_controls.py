@@ -94,11 +94,14 @@ def add_pet(cabin, cabin_id, low):
     motion = {}
     body = pet_cabin(cabin_id, low, motion=motion)
     cabin.body(body)
+    if cabin_id == "S02":
+        cabin.cloth("cover", "通风篷", ("收起", "半开", "全开"), motion["roof_frames"], 2)
+        return
     if not low:
         open_hood(cabin, "cover", "通风篷", *motion["cover"])
         return
     height, half, leading = {
-        "S02": (.183, .133, -.160), "S03": (.209, .186, -.294), "S04": (.227, .232, -.338),
+        "S03": (.209, .186, -.294), "S04": (.227, .232, -.338),
     }[cabin_id]
     # Low stacked pods use a short front access section below the upper mounting plane.
     # The folded sleeve sits directly on the front rim instead of hinging up into the other cabin.

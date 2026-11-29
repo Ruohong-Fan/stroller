@@ -442,7 +442,7 @@ const WHEEL_SPECS = {
 
 const SINGLE_CABINS = [
   { id: 'S01', name: '儿童轻便布兜', widths: [380], ports: ['HIGH', 'MID'], portLabel: '高＋中 · 软侧固定', children: 1, desc: '窄档 380 专用，连接高、中两组接口，通过软性侧边固定，适合轻便旅行场景。' },
-  { id: 'S02', name: '小宠舱', widths: [380], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '窄档 380 专用小宠座舱，中位固定、低位托住舱底。' },
+  { id: 'S02', name: '小宠舱', widths: [380], ports: ['MID'], portLabel: '中位接口', children: 0, desc: '窄档 380 专用小宠座舱，舱体下半部的双侧卡座接入车架中位。' },
   { id: 'S03', name: '中宠舱', widths: [550], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '中档 550 专用，中位固定、低位托住舱底，适合一只中大型犬或多只中小宠物。' },
   { id: 'S04', name: '大宠舱', widths: [650], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '宽档 650 专用，中位固定、低位托住舱底，目标容量为两只中大型犬或一只超大型犬。' },
   { id: 'S05', name: '单儿童坐席', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '主用模式为中档 550；宽档 650 模式下自动匹配短加宽转接件。' },
@@ -459,7 +459,7 @@ const SINGLE_CABINS = [
 ];
 
 const DOUBLE_CABINS = [
-  { id: 'D01', name: '小宠舱 ＋ 小宠舱', lower: 'S02', upper: 'S02', widths: [380], ports: ['LOW', 'HIGH', 'MID'], portLabel: '下舱中＋低 · 上舱高', children: 0 },
+  { id: 'D01', name: '小宠舱 ＋ 小宠舱', lower: 'S02', upper: 'S02', widths: [380], ports: ['LOW', 'HIGH'], portLabel: '下舱低位 · 上舱高位', children: 0 },
   { id: 'D02', name: '单儿童坐席 ＋ 单儿童坐席', lower: 'S05', upper: 'S05', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D03', name: '婴儿睡篮 ＋ 婴儿睡篮', lower: 'S06', upper: 'S06', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D04', name: '婴儿提篮 ＋ 婴儿提篮', lower: 'S07', upper: 'S07', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },

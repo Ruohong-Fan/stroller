@@ -550,6 +550,7 @@ def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), *
                     "roughnessFactor": roughness,
                 },
                 "doubleSided": True,
+                **({"alphaMode": "BLEND"} if color[3] < 1 else {}),
             })
         attributes = {
             "POSITION": accessor(doc, binary, [sub(v, origin) for v in geometry.vertices], "VEC3", vertex=True, bounds=True),

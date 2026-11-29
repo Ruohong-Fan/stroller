@@ -1,6 +1,6 @@
 """Mount the catalogue's paired cabins on their designated frame receivers."""
 
-from catalog_modeling import DUAL_DOCK_CABINS, add_load_docks, add_static_cabin
+from catalog_modeling import DUAL_DOCK_CABINS, SMALL_PET_BODY_LIFT, add_load_docks, add_static_cabin
 from single_cabin_catalog import add_sling_mid_mount
 
 
@@ -35,7 +35,7 @@ def build_double(doc, binary, spec, width, centers, level):
         lower_profile = "paired"
         lower_shift = (-0.020, 0.090)
     if lower == "S02":
-        lower_shift = (-0.040, 0.079)
+        lower_shift = (-0.040, SMALL_PET_BODY_LIFT)
     if lower in ("S06", "S07"):
         lower_profile = "low"
     if lower == "S10":
@@ -50,7 +50,7 @@ def build_double(doc, binary, spec, width, centers, level):
     if upper == "S10":
         upper_shift = (-0.064, 0.137)
     if upper == "S02":
-        upper_shift = (-0.038 if upper_port == "H" else 0.0, 0.079)
+        upper_shift = (-0.038 if upper_port == "H" else 0.0, SMALL_PET_BODY_LIFT)
     if upper == "S01":
         upper_shift = (0.0, 0.009)
     upper_profile = "standard"

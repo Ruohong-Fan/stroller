@@ -7,7 +7,7 @@ import math
 import struct
 
 from catalog_modeling import group, rim_tube, shell_loft
-from create_d02_double_seat import ROOT, compose_rotations, cross
+from create_d02_double_seat import Geometry, MATERIALS, ROOT, compose_rotations, cross
 from generate_wheel_variants import read_glb, read_positions
 
 
@@ -41,6 +41,70 @@ def rounded_pad(geometry, x, y, length, width, *, depth=0.033, radius=0.043,
         geometry.normals[before:] = [(a*c-b*s, a*s+b*c, z) for a, b, z in geometry.normals[before:]]
 
 
+MATERIALS["pet_screen"] = ([0.10, 0.22, 0.19, 0.48], 0, 0.94)
+
+
+def small_pet_roof(rim, depth, shade_start):
+    """Lay mesh and shade over one sewn perimeter with a movable transverse bow."""
+    widths = {}
+    for x, _, z in rim:
+        key = round(x, 9)
+        widths[key] = max(abs(z), widths.get(key, 0))
+    sides = sorted(widths.items())
+    # Stitch slightly inside the padded rim so the panel and base overlap.
+    front, rear = sides[0][0] + .002, sides[-1][0] - .002
+    hem = rim[0][1] - .001
+    hinge = .55
+    # Keep a vertex at each corner of the polygonal rim in every pose.
+    slices = sorted({hinge, *(i/12 for i in range(13)),
+                     *((x-front)/(rear-front) for x, _ in sides if front < x < rear)})
+
+    def point(reference, step):
+        bow = math.sin(step * math.pi / 16) if 0 < step < 16 else 0
+        seam = hinge + (shade_start-hinge) * bow
+        if not bow or reference in (0, 1):
+            t = reference
+        elif reference <= hinge:
+            t = seam * reference / hinge
+        else:
+            t = seam + (1-seam) * (reference-hinge)/(1-hinge)
+        x = front + (rear-front) * t
+        (a, left), (b, right) = next((p, q) for p, q in zip(sides, sides[1:]) if p[0] <= x <= q[0])
+        half = left + (right-left) * (x-a)/(b-a) - .002
+        rise = depth * math.sin(math.pi * t) ** .6 if 0 < t < 1 else 0
+        return x, hem + rise * bow, -half * math.cos(step * math.pi / 16)
+
+    def row(reference):
+        return [point(reference, step) for step in range(17)]
+
+    roof = group("pet_screen", "pet_fabric", "canopy_rib")
+    rows = [row(reference) for reference in slices]
+    for reference, fore, aft in zip(slices, rows, rows[1:]):
+        name = "pet_screen" if reference < hinge else "pet_fabric"
+        for i in range(len(fore)-1):
+            roof[name].quad(fore[i], fore[i+1], aft[i+1], aft[i])
+    roof["canopy_rib"].tube(row(hinge), .0032, (1, 0, 0), sides=8)
+    roof["canopy_rib"].tube(row((hinge+1)/2), .0026, (1, 0, 0), sides=8)
+    return roof
+
+
+def small_pet_canopy(parts, rim, motion):
+    front = min(p[0] for p in rim)
+    for side in (-1, 1):
+        # The paired zip pulls meet at the closed front seam.
+        parts["guard_release"].beam((front, rim[0][1] + .003, side*.011),
+                                    (front-.003, rim[0][1] + .003, side*.024), .0028, sides=8)
+    frames = tuple(small_pet_roof(rim, depth, shade)
+                   for depth, shade in ((.100, .86), (.115, .52), (.133, .23)))
+    if motion is not None:
+        motion["roof_frames"] = frames
+        return
+    for material, geometry in frames[-1].items():
+        target = parts.setdefault(material, Geometry())
+        target.vertices.extend(geometry.vertices)
+        target.normals.extend(geometry.normals)
+
+
 def pet_cabin(cabin_id, low, *, motion=None):
     length, width, center, rim_height, top = {
         "S02": (0.362, 0.304, -0.025, 0.155, 0.315),
@@ -49,13 +113,18 @@ def pet_cabin(cabin_id, low, *, motion=None):
     }[cabin_id]
     parts = group("pet_fabric", "pet_mesh", "upholstery", "canopy_rib", "guard_release")
     height = rim_height + 0.028 if low else rim_height
+    # The slim side-mounted pod tucks over the receiver with a shallower sill.
+    floor, shoulder, pad = (0.058, 0.078, 0.077) if cabin_id == "S02" else (0.045, 0.070, 0.070)
     rim = shell_loft(parts["pet_fabric"], [
-        (center, 0.045, 0, length - 0.061, width - 0.042, 0.050),
-        (center, 0.070, 0, length - 0.026, width - 0.026, 0.065),
+        (center, floor, 0, length - 0.061, width - 0.042, 0.050),
+        (center, shoulder, 0, length - 0.026, width - 0.026, 0.065),
         (center, height, 0, length, width, 0.075),
     ], inner=parts["upholstery"])
     rim_tube(parts["pet_mesh"], rim, 0.005)
-    rounded_pad(parts["upholstery"], center, 0.070, length - 0.079, width - 0.059, depth=0.023)
+    rounded_pad(parts["upholstery"], center, pad, length - 0.079, width - 0.059, depth=0.023)
+    if cabin_id == "S02":
+        small_pet_canopy(parts, rim, motion)
+        return parts
     if low:
         return parts
 
