@@ -10,16 +10,18 @@ from pathlib import Path
 import re
 
 from catalog_cabin_geometry import rotate_vec
+from catalog_frame import prepare_catalog_frame
 from catalog_modeling import group
-from create_cabin_catalog import load_catalog
+from create_cabin_catalog import assemble_cabin, load_catalog
 from create_d02_double_seat import ROOT, mesh_node
-from generate_wheel_variants import DEFAULT_WHEEL, compact_active_scene, read_glb, write_glb
+from generate_wheel_variants import DEFAULT_WHEEL, compact_active_scene, write_glb
 
 
 def single_scene(cabin_id, width):
-    wheel = DEFAULT_WHEEL[width]
-    name = f"{cabin_id}_w{width}_state1_wheel_{wheel}.glb"
-    return read_glb(ROOT / "models/single_cabin" / name)
+    _, spec, builder = next(entry for entry in load_catalog(ROOT / "index.html") if entry[1]["id"] == cabin_id)
+    ports = tuple(port[0] for port in spec["ports"])
+    frame = prepare_catalog_frame(width, DEFAULT_WHEEL[width], ports)
+    return assemble_cabin(spec, builder, width, frame)
 
 
 def isolate_module(doc, binary, names):

@@ -201,6 +201,7 @@
     }
 
     #d02-states button:disabled { opacity: 0.45; cursor: not-allowed; }
+    #catalog-cabin-states button:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
 
     input[type=range].studio-slider {
       -webkit-appearance: none;
@@ -280,16 +281,6 @@
       <select id="cabin-select" onchange="onCabinChange(this.value)" class="studio-select w-full bg-white border border-zinc-200 hover:border-zinc-400 rounded-2xl px-3.5 py-2.5 text-xs font-medium text-zinc-800 shadow-sm focus:outline-none focus:border-zinc-900 transition cursor-pointer"></select>
     </div>
 
-    <label id="tray-option" class="hidden items-center justify-between bg-amber-50/70 px-3.5 py-2.5 rounded-2xl border border-amber-200/70 cursor-pointer transition">
-      <div class="flex items-center gap-2">
-        <span class="w-1.5 h-1.5 rounded-full bg-amber-600"></span>
-        <span id="tray-label" class="text-xs font-medium text-amber-950">选配附件：货舱顶部桌板</span>
-      </div>
-      <div class="relative inline-flex items-center">
-        <input type="checkbox" id="tray-toggle" onchange="updateScene()" class="sr-only peer" />
-        <div class="w-9 h-5 bg-zinc-200 rounded-full peer peer-checked:bg-zinc-900 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:after:translate-x-4"></div>
-      </div>
-    </label>
   </section>
 
   <!-- 02. 主车架宽度调节 -->
@@ -407,6 +398,10 @@
     <div id="d02-seat-controls" class="space-y-3"></div>
     <p id="d02-states-status" class="mt-2 text-[11px] text-zinc-500" role="status" hidden></p>
   </section>
+  <section id="catalog-cabin-states" aria-label="座舱状态" hidden>
+    <div id="catalog-cabin-controls" class="space-y-3"></div>
+    <p id="catalog-cabin-status" class="text-[11px] text-zinc-500" role="status" hidden></p>
+  </section>
 </aside>
 </div>
 </div>
@@ -447,56 +442,56 @@ const WHEEL_SPECS = {
 
 const SINGLE_CABINS = [
   { id: 'S01', name: '儿童轻便布兜', widths: [380], ports: ['HIGH', 'MID'], portLabel: '高＋中 · 软侧固定', children: 1, desc: '窄档 380 专用，连接高、中两组接口，通过软性侧边固定，适合轻便旅行场景。' },
-  { id: 'S02', name: '小宠舱', widths: [380], ports: ['MID'], portLabel: '中位接口', children: 0, desc: '窄档 380 专用独立小宠座舱，默认安装于中位接口。' },
-  { id: 'S03', name: '中宠舱', widths: [550], ports: ['MID'], portLabel: '中位接口', children: 0, desc: '中档 550 专用，服务一只中大型犬或多只中小宠物。' },
-  { id: 'S04', name: '大宠舱', widths: [650], ports: ['MID'], portLabel: '中位接口', children: 0, desc: '宽档 650 专用，目标容量为两只中大型犬或一只超大型犬。' },
+  { id: 'S02', name: '小宠舱', widths: [380], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '窄档 380 专用小宠座舱，中位固定、低位托住舱底。' },
+  { id: 'S03', name: '中宠舱', widths: [550], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '中档 550 专用，中位固定、低位托住舱底，适合一只中大型犬或多只中小宠物。' },
+  { id: 'S04', name: '大宠舱', widths: [650], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '宽档 650 专用，中位固定、低位托住舱底，目标容量为两只中大型犬或一只超大型犬。' },
   { id: 'S05', name: '单儿童坐席', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '主用模式为中档 550；宽档 650 模式下自动匹配短加宽转接件。' },
   { id: 'S06', name: '婴儿睡篮', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '平躺式高定婴儿睡篮，中档 550 为主，宽档 650 使用短加宽转接件。' },
   { id: 'S07', name: '婴儿提篮', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '车载/推车两用婴儿提篮，中档 550 为主，宽档 650 配短加宽转接件。' },
   { id: 'S08', name: '中型成人座舱', widths: [550], ports: ['HIGH', 'MID', 'LOW'], portLabel: '高＋中 · 脚踏低位', children: 0, desc: '中档 550 专用，面向体重较轻成人；保留两侧扶手、坐垫与靠背，不设前横杆，脚踏接低位。' },
   { id: 'S09', name: '大型成人座舱', widths: [650], ports: ['HIGH', 'MID', 'LOW'], portLabel: '高＋中 · 脚踏低位', children: 0, desc: '宽档 650 专用，面向中等体重成人；连接高、中接口，独立脚踏连接低位接口。' },
   { id: 'S10', name: '双胞胎并排坐席', widths: [650], ports: ['MID'], portLabel: '中位接口', children: 2, desc: '宽档 650 专用，作为一个独立安装模块提供左右并排两个儿童乘坐位。' },
-  { id: 'S11', name: '两座儿童露营舱', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 2, desc: '单独使用时前后各一座（共2人），支持中档 550 与宽档 650；支承脚随舱快拆。' },
-  { id: 'S12', name: '四座儿童露营舱', widths: [650], ports: ['MID'], portLabel: '中位接口', children: 4, desc: '宽档 650 专用，单独使用时前后各两座（共4人）；承重支承脚随舱拆走。' },
+  { id: 'S11', name: '两座儿童露营舱', widths: [550, 650], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 2, desc: '前后各一座（共 2 人），支持中档 550 与宽档 650，通过中、低两组接口安装。' },
+  { id: 'S12', name: '四座儿童露营舱', widths: [650], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 4, desc: '宽档 650 专用，前后各两座（共 4 人），通过中、低两组接口安装。' },
   { id: 'S13', name: '中型载货舱', widths: [550], ports: ['MID'], portLabel: '中位接口', children: 0, tray: 'A01', desc: '中档 550 专用，顶部框架可匹配中型桌板附件 A01。' },
   { id: 'S14', name: '大型载货舱', widths: [650], ports: ['MID'], portLabel: '中位接口', children: 0, tray: 'A02', desc: '宽档 650 专用，顶部框架可匹配大型桌板附件 A02。' },
   { id: 'S15', name: '小型软载货舱', widths: [380], ports: ['LOW'], portLabel: '低位 · 窄档专用', children: 0, desc: '窄档 380 独立快拆模块，软布兜+承重织带+短支承片；空袋支持随车折叠。' }
 ];
 
 const DOUBLE_CABINS = [
-  { id: 'D01', name: '小宠舱 ＋ 小宠舱', lower: 'S02', upper: 'S02', widths: [380], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 0 },
+  { id: 'D01', name: '小宠舱 ＋ 小宠舱', lower: 'S02', upper: 'S02', widths: [380], ports: ['LOW', 'HIGH', 'MID'], portLabel: '下舱中＋低 · 上舱高', children: 0 },
   { id: 'D02', name: '单儿童坐席 ＋ 单儿童坐席', lower: 'S05', upper: 'S05', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D03', name: '婴儿睡篮 ＋ 婴儿睡篮', lower: 'S06', upper: 'S06', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D04', name: '婴儿提篮 ＋ 婴儿提篮', lower: 'S07', upper: 'S07', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D05', name: '单儿童坐席 ＋ 婴儿睡篮', lower: 'S05', upper: 'S06', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D06', name: '单儿童坐席 ＋ 婴儿提篮', lower: 'S05', upper: 'S07', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
   { id: 'D07', name: '婴儿睡篮 ＋ 婴儿提篮', lower: 'S06', upper: 'S07', widths: [550, 650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 2 },
-  { id: 'D08', name: '中宠舱 ＋ 单儿童坐席', lower: 'S03', upper: 'S05', widths: [550], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
-  { id: 'D09', name: '中宠舱 ＋ 婴儿睡篮', lower: 'S03', upper: 'S06', widths: [550], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
-  { id: 'D10', name: '中宠舱 ＋ 婴儿提篮', lower: 'S03', upper: 'S07', widths: [550], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
-  { id: 'D11', name: '大宠舱 ＋ 单儿童坐席', lower: 'S04', upper: 'S05', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
-  { id: 'D12', name: '大宠舱 ＋ 婴儿睡篮', lower: 'S04', upper: 'S06', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
-  { id: 'D13', name: '大宠舱 ＋ 婴儿提篮', lower: 'S04', upper: 'S07', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
+  { id: 'D08', name: '中宠舱 ＋ 单儿童坐席', lower: 'S03', upper: 'S05', widths: [550], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 1 },
+  { id: 'D09', name: '中宠舱 ＋ 婴儿睡篮', lower: 'S03', upper: 'S06', widths: [550], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 1 },
+  { id: 'D10', name: '中宠舱 ＋ 婴儿提篮', lower: 'S03', upper: 'S07', widths: [550], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 1 },
+  { id: 'D11', name: '大宠舱 ＋ 单儿童坐席', lower: 'S04', upper: 'S05', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 1 },
+  { id: 'D12', name: '大宠舱 ＋ 婴儿睡篮', lower: 'S04', upper: 'S06', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 1 },
+  { id: 'D13', name: '大宠舱 ＋ 婴儿提篮', lower: 'S04', upper: 'S07', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 1 },
   { id: 'D14', name: '中型载货舱 ＋ 单儿童坐席', lower: 'S13', upper: 'S05', widths: [550], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
   { id: 'D15', name: '中型载货舱 ＋ 婴儿睡篮', lower: 'S13', upper: 'S06', widths: [550], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
   { id: 'D16', name: '中型载货舱 ＋ 婴儿提篮', lower: 'S13', upper: 'S07', widths: [550], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
   { id: 'D17', name: '大型载货舱 ＋ 单儿童坐席', lower: 'S14', upper: 'S05', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
   { id: 'D18', name: '大型载货舱 ＋ 婴儿睡篮', lower: 'S14', upper: 'S06', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
   { id: 'D19', name: '大型载货舱 ＋ 婴儿提篮', lower: 'S14', upper: 'S07', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 1 },
-  { id: 'D20', name: '两座儿童露营舱 ＋ 单儿童坐席', lower: 'S11', upper: 'S05', widths: [550, 650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 2 },
-  { id: 'D21', name: '两座儿童露营舱 ＋ 婴儿睡篮', lower: 'S11', upper: 'S06', widths: [550, 650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 2 },
-  { id: 'D22', name: '两座儿童露营舱 ＋ 婴儿提篮', lower: 'S11', upper: 'S07', widths: [550, 650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 2 },
+  { id: 'D20', name: '两座儿童露营舱 ＋ 单儿童坐席', lower: 'S11', upper: 'S05', widths: [550, 650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 2 },
+  { id: 'D21', name: '两座儿童露营舱 ＋ 婴儿睡篮', lower: 'S11', upper: 'S06', widths: [550, 650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 2 },
+  { id: 'D22', name: '两座儿童露营舱 ＋ 婴儿提篮', lower: 'S11', upper: 'S07', widths: [550, 650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 2 },
   { id: 'D23', name: '单儿童坐席 ＋ 双胞胎并排坐席', lower: 'S05', upper: 'S10', widths: [650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 3 },
   { id: 'D24', name: '婴儿睡篮 ＋ 双胞胎并排坐席', lower: 'S06', upper: 'S10', widths: [650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 3 },
   { id: 'D25', name: '婴儿提篮 ＋ 双胞胎并排坐席', lower: 'S07', upper: 'S10', widths: [650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 3 },
   { id: 'D26', name: '双胞胎并排坐席 ＋ 双胞胎并排坐席', lower: 'S10', upper: 'S10', widths: [650], ports: ['LOW', 'HIGH'], portLabel: '低 ＋ 高', children: 4 },
-  { id: 'D27', name: '大宠舱 ＋ 双胞胎并排坐席', lower: 'S04', upper: 'S10', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 2 },
+  { id: 'D27', name: '大宠舱 ＋ 双胞胎并排坐席', lower: 'S04', upper: 'S10', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 2 },
   { id: 'D28', name: '大型载货舱 ＋ 双胞胎并排坐席', lower: 'S14', upper: 'S10', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 2 },
-  { id: 'D29', name: '两座儿童露营舱 ＋ 双胞胎并排坐席', lower: 'S11', upper: 'S10', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 3 },
-  { id: 'D30', name: '四座儿童露营舱 ＋ 单儿童坐席', lower: 'S12', upper: 'S05', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 3 },
-  { id: 'D31', name: '四座儿童露营舱 ＋ 婴儿睡篮', lower: 'S12', upper: 'S06', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 3 },
-  { id: 'D32', name: '四座儿童露营舱 ＋ 婴儿提篮', lower: 'S12', upper: 'S07', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 3 },
-  { id: 'D33', name: '四座儿童露营舱 ＋ 双胞胎并排坐席', lower: 'S12', upper: 'S10', widths: [650], ports: ['MID', 'HIGH'], portLabel: '中 ＋ 高', children: 4 },
+  { id: 'D29', name: '两座儿童露营舱 ＋ 双胞胎并排坐席', lower: 'S11', upper: 'S10', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 3 },
+  { id: 'D30', name: '四座儿童露营舱 ＋ 单儿童坐席', lower: 'S12', upper: 'S05', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 3 },
+  { id: 'D31', name: '四座儿童露营舱 ＋ 婴儿睡篮', lower: 'S12', upper: 'S06', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 3 },
+  { id: 'D32', name: '四座儿童露营舱 ＋ 婴儿提篮', lower: 'S12', upper: 'S07', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 3 },
+  { id: 'D33', name: '四座儿童露营舱 ＋ 双胞胎并排坐席', lower: 'S12', upper: 'S10', widths: [650], ports: ['MID', 'HIGH', 'LOW'], portLabel: '下舱中＋低 · 上舱高', children: 4 },
   { id: 'D34', name: '小型软载货舱 ＋ 儿童轻便布兜', lower: 'S15', upper: 'S01', widths: [380], ports: ['LOW', 'MID', 'HIGH'], portLabel: '低 ＋ 中高', children: 1 },
   { id: 'D35', name: '小型软载货舱 ＋ 小宠舱', lower: 'S15', upper: 'S02', widths: [380], ports: ['LOW', 'MID'], portLabel: '低 ＋ 中', children: 0 }
 ];
@@ -520,9 +515,10 @@ const state = {
   postureState: 1,    // 1:安装完成, 2:折叠中, 3:折叠后站立, 4:拆车轮, 5:拆横杆, 6:均拆
   cabinFoldState: 1,
   cabinFoldProgress: null,
+  catalogPoseCabin: null,
+  catalogPoses: new Map(),
   cameraView: 'iso',
   d02Facing: 'FF',
-  showTray: false,
   cacheBust: Date.now()
 };
 
@@ -1286,6 +1282,150 @@ function animateD02Poses(now) {
 }
 
 // ============================================================================
+// Catalogue cabins: model-authored controls, independently sampled per component.
+// ============================================================================
+const CATALOG_CONTROL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
+const CATALOG_OPTION_KEY = /^[A-Za-z0-9_-]{1,40}$/;
+let catalogCabinMixer = null;
+let catalogCabinControls = [];
+
+function useCatalogCabinControls() {
+  return isCabinMode() && state.cabinFoldState === 1 && state.selectedId !== 'D02';
+}
+
+function prepareCatalogPoseCabin() {
+  const cabinId = isCabinMode() && state.selectedId !== 'D02' ? state.selectedId : null;
+  if (state.catalogPoseCabin === cabinId) return;
+  state.catalogPoseCabin = cabinId;
+  state.catalogPoses.clear();
+}
+
+function applyCatalogVisibility(control) {
+  for (const { node, options } of control.visibility) node.visible = options[control.index];
+}
+
+function catalogControlTime(control) {
+  return Math.fround(control.action.getClip().duration * control.index / (control.options.length - 1));
+}
+
+function selectCatalogPosition(control, index) {
+  if (index === control.index) return;
+  control.index = index;
+  if (index === control.initial) state.catalogPoses.delete(control.routeKey);
+  else state.catalogPoses.set(control.routeKey, control.options[index].key);
+
+  if (control.action) {
+    control.action.time = catalogControlTime(control);
+    catalogCabinMixer.update(0);
+  }
+  applyCatalogVisibility(control);
+  updateCatalogPressedButtons(control);
+  syncConfiguratorRoute();
+}
+
+function updateCatalogPressedButtons(control) {
+  control.buttons.forEach((button, index) => {
+    const selected = index === control.index;
+    button.classList.toggle('card-active', selected);
+    button.setAttribute('aria-pressed', String(selected));
+  });
+}
+
+function buildCatalogControlRow(module, control) {
+  const row = document.createElement('div');
+  row.className = 'space-y-1';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', `${module.label} · ${control.label}`);
+  const label = document.createElement('span');
+  label.className = 'block text-[11px] font-medium text-zinc-600';
+  label.textContent = control.label;
+  row.appendChild(label);
+  const buttons = document.createElement('div');
+  buttons.className = 'flex flex-wrap gap-1.5';
+  control.buttons = control.options.map(({ label }, index) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.id = `catalog-${control.routeKey.replace('.', '-').toLowerCase()}-${index}`;
+    button.className = 'card-btn min-h-[34px] flex-auto rounded-lg px-2 py-1 text-[11px] font-medium';
+    button.textContent = label;
+    button.addEventListener('click', () => selectCatalogPosition(control, index));
+    buttons.appendChild(button);
+    return button;
+  });
+  row.appendChild(buttons);
+  updateCatalogPressedButtons(control);
+  return row;
+}
+
+function bindCatalogCabinControls(model, animations = [], loading = false) {
+  if (catalogCabinMixer) {
+    catalogCabinMixer.stopAllAction();
+    catalogCabinMixer.uncacheRoot(catalogCabinMixer.getRoot());
+  }
+  catalogCabinMixer = null;
+  catalogCabinControls = [];
+  const section = document.getElementById('catalog-cabin-states');
+  const status = document.getElementById('catalog-cabin-status');
+  const container = document.getElementById('catalog-cabin-controls');
+  container.innerHTML = '';
+  section.hidden = !useCatalogCabinControls();
+  if (section.hidden) return;
+
+  const clips = new Map(animations.map(clip => [clip.name, clip]));
+  const modules = model?.userData?.cabinControls;
+  const appliedPoses = new Map();
+  if (Array.isArray(modules)) for (const module of modules) {
+    if (!module || typeof module.key !== 'string' || !CATALOG_CONTROL_KEY.test(module.key) ||
+        !module.label || !Array.isArray(module.controls)) continue;
+    const fieldset = document.createElement('fieldset');
+    fieldset.className = 'min-w-0 space-y-2 rounded-xl border border-zinc-200/80 p-2.5';
+    const legend = document.createElement('legend');
+    legend.className = 'px-1 text-xs font-semibold text-zinc-800';
+    legend.textContent = module.label;
+    fieldset.appendChild(legend);
+    for (const spec of module.controls) {
+      if (!spec || typeof spec.key !== 'string' || !CATALOG_CONTROL_KEY.test(spec.key) ||
+          !spec.label || !Array.isArray(spec.options) || spec.options.length < 2) continue;
+      const options = spec.options.map((option, index) => typeof option === 'string'
+        ? { key: String(index), label: option } : option);
+      if (options.some(option => !option?.label || typeof option.key !== 'string' || !CATALOG_OPTION_KEY.test(option.key))) continue;
+      const clip = clips.get(spec.clip);
+      const action = clip?.duration > 0 ? (catalogCabinMixer ||= new THREE.AnimationMixer(model)).clipAction(clip) : null;
+      const visibility = (spec.visibility || []).flatMap(entry => {
+        const node = model.getObjectByName(entry.node);
+        return node && Array.isArray(entry.options) && entry.options.length === options.length
+          ? [{ node, options: entry.options }] : [];
+      });
+      if (!action && visibility.length === 0) continue;
+
+      const routeKey = `${module.key}.${spec.key}`;
+      const initial = Number.isInteger(spec.initial) && options[spec.initial] ? spec.initial : 0;
+      const requested = options.findIndex(option => option.key === state.catalogPoses.get(routeKey));
+      const index = requested < 0 ? initial : requested;
+      const control = { routeKey, label: spec.label, options, initial, index, action, visibility };
+      if (action) {
+        action.paused = true;
+        action.time = catalogControlTime(control);
+        action.play();
+      }
+      if (index !== initial) appliedPoses.set(routeKey, options[index].key);
+      applyCatalogVisibility(control);
+      catalogCabinControls.push(control);
+      fieldset.appendChild(buildCatalogControlRow(module, control));
+    }
+    if (fieldset.children.length > 1) container.appendChild(fieldset);
+  }
+  catalogCabinMixer?.update(0);
+  if (catalogCabinControls.length) {
+    state.catalogPoses = appliedPoses;
+    syncConfiguratorRoute();
+  }
+  status.textContent = loading ? '正在加载座舱状态…' :
+    (catalogCabinControls.length ? '' : '此模型暂未提供可调状态。');
+  status.hidden = !status.textContent;
+}
+
+// ============================================================================
 // 4. 纯 CAD 渲染引擎 (绝不绘制任何内置几何体)
 // ============================================================================
 let renderToken = 0;
@@ -1295,12 +1435,14 @@ async function updateScene() {
   d02FacingFallback = state.cabinMode === 'double' && state.selectedId === 'D02' && state.cabinFoldState === 1 &&
     state.d02Facing !== 'FF' && !getD02FacingPreview(state.d02Facing);
   if (d02FacingFallback) state.d02Facing = 'FF';
+  prepareCatalogPoseCabin();
   syncConfiguratorRoute();
   d02Loading = true;
   updateD02StateControls();
   renderCabinFoldResult(null, true);
   bindCabinFoldAnimation(null);
   bindCabinFoldLabels(null);
+  bindCatalogCabinControls(null, [], true);
   updateProductHeader();
   setModelStatus('正在加载模型…');
 
@@ -1313,6 +1455,7 @@ async function updateScene() {
   const nextGroup = new THREE.Group();
   let d02Model = null;
   let d02Animations = [];
+  let catalogAnimations = [];
   let cabinFoldAnimations = [];
 
   // 1) 纯车架模式 (no_cabin) 或 带座舱模式
@@ -1344,11 +1487,16 @@ async function updateScene() {
       if (currentToken !== renderToken) return;
       if (cabinModel) {
         nextGroup.add(cabinModel);
-        if (spec.id === 'D02' && state.cabinFoldState === 1) {
-          d02Model = cabinModel;
-          d02Animations = cadAssetCache.get(cacheKey)?.animations || [];
+        const animations = cadAssetCache.get(cacheKey)?.animations || [];
+        if (state.cabinFoldState === 1) {
+          if (spec.id === 'D02') {
+            d02Model = cabinModel;
+            d02Animations = animations;
+          } else {
+            catalogAnimations = animations;
+          }
         }
-        if (state.cabinFoldState === 2) cabinFoldAnimations = cadAssetCache.get(cacheKey)?.animations || [];
+        if (state.cabinFoldState === 2) cabinFoldAnimations = animations;
       }
     }
   }
@@ -1357,6 +1505,7 @@ async function updateScene() {
   const cabinPreview = isCabinMode() ? nextGroup.children[0] : null;
   updateProductHeader(cabinPreview);
   bindD02PoseModel(d02Model, d02Animations);
+  bindCatalogCabinControls(cabinPreview, catalogAnimations);
   renderCabinFoldResult(cabinPreview?.userData?.strollerFold);
   const foldBounds = bindCabinFoldAnimation(cabinPreview, cabinFoldAnimations);
   replaceStrollerRoot(nextGroup, foldBounds);
@@ -1524,9 +1673,6 @@ function setCabinMode(mode) {
   if (mode === 'single' || mode === 'double') {
     onCabinChange(state.selectedId);
   } else {
-    document.getElementById('tray-option').classList.add('hidden');
-    document.getElementById('tray-option').classList.remove('flex');
-    document.getElementById('tray-toggle').checked = false;
     updateWidthButtonsAvailability();
     updateScene();
   }
@@ -1538,18 +1684,6 @@ function onCabinChange(id) {
 
   if (item && !item.widths.includes(state.frameWidth)) {
     setFrameWidth(item.widths[0], true);
-  }
-
-  const trayDiv = document.getElementById('tray-option');
-  const trayLabel = document.getElementById('tray-label');
-  if (state.cabinMode === 'single' && (id === 'S13' || id === 'S14')) {
-    trayDiv.classList.remove('hidden');
-    trayDiv.classList.add('flex');
-    trayLabel.textContent = id === 'S13' ? '选配附件：挂载中型桌板 A01' : '选配附件：挂载大型桌板 A02';
-  } else {
-    trayDiv.classList.add('hidden');
-    trayDiv.classList.remove('flex');
-    document.getElementById('tray-toggle').checked = false;
   }
 
   updateWidthButtonsAvailability();
@@ -1927,7 +2061,19 @@ resizePreview();
 // ============================================================================
 // 6. Configurator route: use the address as the source for a page refresh.
 // ============================================================================
-const ROUTE_PARAMETERS = ['mode', 'cabin', 'width', 'wheel', 'state', 'fold', 'progress', 'type', 'part', 'view', 'facing', 'front', 'rear', 'd02'];
+const ROUTE_PARAMETERS = ['mode', 'cabin', 'width', 'wheel', 'state', 'fold', 'progress', 'type', 'part', 'view', 'facing', 'front', 'rear', 'd02', 'poses'];
+
+function restoreCatalogPoseRoute(value) {
+  state.catalogPoses.clear();
+  if (!state.catalogPoseCabin || !value) return;
+  for (const token of value.split(',')) {
+    const [module, control, option, extra] = token.split('.');
+    if (module && control && option && extra === undefined && CATALOG_CONTROL_KEY.test(module) &&
+        CATALOG_CONTROL_KEY.test(control) && CATALOG_OPTION_KEY.test(option)) {
+      state.catalogPoses.set(`${module}.${control}`, option);
+    }
+  }
+}
 
 function d02PoseRouteValues(component) {
   if (component.key === 'backrest') return D02_BACKREST_ANGLES;
@@ -1982,6 +2128,9 @@ function syncConfiguratorRoute() {
     if (state.d02Facing !== 'FF') query.set('facing', state.d02Facing);
     query.set('front', d02PoseRoute('Front'));
     query.set('rear', d02PoseRoute('Rear'));
+  } else if (isCabinMode() && state.catalogPoses.size) {
+    const poses = [...state.catalogPoses].map(([control, option]) => `${control}.${option}`).sort();
+    query.set('poses', poses.join(','));
   }
   if (url.href !== window.location.href) window.history.replaceState(window.history.state, '', url.href);
 }
@@ -2017,6 +2166,8 @@ function restoreConfiguratorRoute() {
   const posture = query.get('state') || '';
   state.cabinMode = mode;
   state.selectedId = cabin?.id || 'S05';
+  prepareCatalogPoseCabin();
+  restoreCatalogPoseRoute(query.get('poses'));
   if (isCabinMode()) {
     const fold = Number(query.get('fold'));
     state.cabinFoldState = CABIN_FOLD_STATES.includes(fold) ? fold : 1;

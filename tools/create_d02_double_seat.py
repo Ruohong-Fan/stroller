@@ -421,10 +421,9 @@ def textile_strip(sections):
     return {"upholstery": cloth}
 
 
-def textile_motion(doc, binary, name, shape, positions):
+def textile_motion(doc, binary, name, shape, positions, *, subdivisions=8):
     # Subdivide the cover path so a seam follows the circular hinge motion
     # between discrete stops, too. The rigid part keeps its own rotation track.
-    subdivisions = 8
     angles = [a + (b - a) * step / subdivisions
               for a, b in zip(positions, positions[1:]) for step in range(subdivisions)] + [positions[-1]]
     frames = [shape(angle) for angle in angles]
@@ -462,7 +461,7 @@ def knee_cover(angle, half_width):
     return textile_strip(sections)
 
 
-def add_legrest(doc, binary, name, rear):
+def add_legrest(doc, binary, name, rear, *, detents_only=False):
     # The offset arms bring the pad up to the seat lip when deployed and
     # carry it below the chassis cross tube when inverted under the seat.
     axis = LEG_AXIS
@@ -489,7 +488,9 @@ def add_legrest(doc, binary, name, rear):
     angles = (-6, 18, 44, 55 if rear else 88, 180)
     rest = mesh_node(doc, binary, name + "_Legrest", {"legrest_shell": tray, "upholstery": pad, "legrest_arm": arms},
                      translation=axis, rotation=rotation(AXIS_Z, angles[0]))
-    knee, cover_track = textile_motion(doc, binary, name + "_KneeCover", lambda angle: knee_cover(angle, width / 2 - 0.024), angles)
+    knee, cover_track = textile_motion(doc, binary, name + "_KneeCover",
+                                       lambda angle: knee_cover(angle, width / 2 - 0.024), angles,
+                                       subdivisions=1 if detents_only else 8)
     clip(doc, binary, name + "_legrest", [
         (rest, "rotation", ADJUSTMENT_STEPS, [rotation(AXIS_Z, a) for a in angles]), cover_track,
     ])
@@ -619,13 +620,13 @@ def hip_cover(angle):
     return textile_strip(sections)
 
 
-def add_backrest_canopy(doc, binary, name):
+def add_backrest_canopy(doc, binary, name, *, detents_only=False):
     axle = backrest_point(CANOPY_HUB_STATION, CANOPY_HUB_OUTSET)
     # The circular supports use rigid rotation. Sample the textile between
     # gears so it stays close to its sewn sleeves while the bows move.
     times, frames = [], []
     for gear, (start, end) in enumerate(zip(CANOPY_LEADING_ANGLES, CANOPY_LEADING_ANGLES[1:])):
-        segments = math.ceil((end - start) / 10)
+        segments = 1 if detents_only else math.ceil((end - start) / 10)
         for step in range(segments):
             progress = step / segments
             times.append((gear + progress) / 4)
@@ -692,7 +693,7 @@ def handle_extension(doc, binary, level):
     return tracks
 
 
-def make_seat(doc, binary, name, anchor, level, rear=False):
+def make_seat(doc, binary, name, anchor, level, rear=False, *, catalogue_root=None):
     base = {key: Geometry() for key in ("upholstery", "shell", "guard_dock", "harness", "guard_release")}
     soft, shell, harness = (base[key] for key in ("upholstery", "shell", "harness"))
     soft.seat_pad((-0.023, 0.159, 0.0), (0.256, 0.038, 0.374), 0.041, 0.010, 0.013)
@@ -706,17 +707,19 @@ def make_seat(doc, binary, name, anchor, level, rear=False):
 
     bar = add_guardrail(doc, binary, name, base, rear=rear)
 
-    legrest, legrest_mount, knee = add_legrest(doc, binary, name, rear)
+    detents_only = catalogue_root is not None
+    legrest, legrest_mount, knee = add_legrest(doc, binary, name, rear, detents_only=detents_only)
 
     moving_back = {key: Geometry() for key in ("shell", "upholstery")}
     moving_back["shell"].box((0.151, 0.384, 0.0), (0.062, 0.445, 0.394), -BACKREST_TILT)
     moving_back["upholstery"].box((0.111, 0.391, 0.0), (0.045, 0.425, 0.378), -BACKREST_TILT)
-    canopy_nodes = add_backrest_canopy(doc, binary, name)
+    canopy_nodes = add_backrest_canopy(doc, binary, name, detents_only=detents_only)
     backrest = mesh_node(doc, binary, name + "_Backrest", moving_back, origin=BACK_PIVOT, translation=BACK_PIVOT,
                          rotation=rotation(AXIS_Z, BACK_ROTATIONS[0]), children=canopy_nodes)
     straps = mesh_node(doc, binary, name + "_ShoulderStraps", shoulder_straps(BACK_ROTATIONS[0]),
                        morphs=[shoulder_straps(a) for a in BACK_ROTATIONS[1:]])
-    hip, hip_track = textile_motion(doc, binary, name + "_HipCover", hip_cover, BACK_ROTATIONS)
+    hip, hip_track = textile_motion(doc, binary, name + "_HipCover", hip_cover, BACK_ROTATIONS,
+                                    subdivisions=1 if detents_only else 8)
     strap_weights = [(1.0 if key == target else 0.0,) for key in range(5) for target in range(1, 5)]
     back_tracks = [
         (backrest, "rotation", ADJUSTMENT_STEPS, [rotation(AXIS_Z, a) for a in BACK_ROTATIONS]),
@@ -729,6 +732,11 @@ def make_seat(doc, binary, name, anchor, level, rear=False):
 
     seat = mesh_node(doc, binary, name + "_Shell", base, translation=(0.0, -SEAT_SHELL_DROP, 0.0),
                      children=[bar, legrest, legrest_mount, knee, backrest, straps, hip])
+    if catalogue_root is not None:
+        node = doc["nodes"][catalogue_root]
+        node.pop("mesh")
+        node["children"] = [seat]
+        return
     mounts = {key: Geometry() for key in ("mount_cheek", "mounts", "mount_shoe", "mount_pin")}
     add_side_mount(mounts["mount_cheek"], mounts["mounts"], mounts["mount_shoe"], mounts["mount_pin"])
     angle, ground = level

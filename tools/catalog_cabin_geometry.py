@@ -41,7 +41,7 @@ def rounded_pad(geometry, x, y, length, width, *, depth=0.033, radius=0.043,
         geometry.normals[before:] = [(a*c-b*s, a*s+b*c, z) for a, b, z in geometry.normals[before:]]
 
 
-def pet_cabin(cabin_id, low):
+def pet_cabin(cabin_id, low, *, motion=None):
     length, width, center, rim_height, top = {
         "S02": (0.362, 0.304, -0.025, 0.155, 0.315),
         "S03": (0.620, 0.441, -0.055, 0.181, 0.388),
@@ -59,14 +59,15 @@ def pet_cabin(cabin_id, low):
     if low:
         return parts
 
+    cover = parts if motion is None else group("pet_fabric", "canopy_rib", "pet_mesh", "guard_release")
     fore, aft = center - length / 2 + 0.056, center + length / 2 - 0.055
     half = width * 0.491
-    canopy(parts, [
+    canopy(cover, [
         (fore, height + 0.051, half * .89, (top-height)*.48),
         (fore + length * .21, height + 0.077, half * .87, top-height-.077),
         (aft, height + .049, half * .84, (top-height)*.48),
     ], fabric="pet_fabric")
-    mesh = parts["pet_mesh"]
+    mesh = cover["pet_mesh"]
     for side in (-1, 1):
         for i in range(12):
             x = fore + (aft - fore) * i / 11
@@ -77,15 +78,17 @@ def pet_cabin(cabin_id, low):
                       (aft, height+.049*t, side*half*(1-.147*t)), .0017, sides=5)
         mesh.beam((fore, height, side * half), (fore, height+.055, side*half*.89), .005)
         mesh.beam((aft, height, side * half), (aft, height+.050, side*half*.84), .005)
-        parts["guard_release"].beam((fore + .025, height + .047, side * half * .9),
+        cover["guard_release"].beam((fore + .025, height + .047, side * half * .9),
                                     (fore + .025, height + .035, side * half * .93), .003, sides=6)
     for i in range(12):
         t = -0.87 + 1.74 * i / 11
         mesh.beam((fore - 0.022, height, t * half), (fore, height+.052, t*half*.89), .0017, sides=5)
+    if motion is not None:
+        motion["cover"] = (cover, aft, height)
     return parts
 
 
-def bassinet(low):
+def bassinet(low, *, motion=None):
     parts = group("bassinet_fabric", "liner", "canopy", "canopy_rib", "shell", "guardrail")
     x = -0.027
     rim = shell_loft(parts["bassinet_fabric"], [
@@ -100,13 +103,16 @@ def bassinet(low):
     else:
         roof = [(.032, .213, .193, .192), (.142, .211, .190, .222),
                 (.244, .212, .171, .177), (.305, .208, .109, .088), (.323, .194, .032, .025)]
-    canopy(parts, roof)
+    hood = parts if motion is None else group("canopy", "canopy_rib")
+    canopy(hood, roof)
+    if motion is not None:
+        motion["canopy"] = (hood, roof[-1][0], roof[-1][1])
     for side in (-1, 1):
         parts["guardrail"].beam((-.128, .164, side * .192), (-.028, .166, side * .194), .008)
     return parts
 
 
-def infant_carrier(low):
+def infant_carrier(low, *, motion=None):
     parts = group("carrier_shell", "upholstery", "liner", "guardrail", "guard_dock",
                   "guard_release", "harness", "canopy", "canopy_rib")
     rim = shell_loft(parts["carrier_shell"], [
@@ -129,11 +135,16 @@ def infant_carrier(low):
               (.234 if low else -.021, .232 if low else .435, -.141),
               (.247 if low else -.026, .240 if low else .467, -.064)]
     handle += [(a, b, -c) for a, b, c in reversed(handle)]
-    parts["guardrail"].tube(handle, .010, (1, 0, 0), sides=10)
-    parts["guard_dock"].beam(handle[3], handle[4], .014, sides=10)
-    canopy(parts, [(.086 if low else .033, .195, .153, .105 if low else .144),
+    grip = parts if motion is None else group("guardrail", "guard_dock")
+    grip["guardrail"].tube(handle, .010, (1, 0, 0), sides=10)
+    grip["guard_dock"].beam(handle[3], handle[4], .014, sides=10)
+    hood = parts if motion is None else group("canopy", "canopy_rib")
+    canopy(hood, [(.086 if low else .033, .195, .153, .105 if low else .144),
                    (.171, .206, .146, .116 if low else .165),
                    (.241, .203, .114, .077), (.254, .186, .061, .034)])
+    if motion is not None:
+        motion["handle"] = (grip, handle[0][0], handle[0][1])
+        motion["canopy"] = (hood, .254, .186)
     return parts
 
 

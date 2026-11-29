@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import re
 
+from add_cabin_controls import articulate, compact_binary
 from catalog_frame import prepare_catalog_frame
 from create_d02_double_seat import ROOT
 from double_cabin_catalog import build_double
@@ -35,6 +36,13 @@ def load_catalog(index_path):
                 yield mode, spec, builder
 
 
+def assemble_cabin(spec, builder, width, frame):
+    chassis, chassis_binary, centers, level = frame
+    doc, binary = deepcopy(chassis), bytearray(chassis_binary)
+    builder(doc, binary, spec, width, centers, level)
+    return doc, binary
+
+
 def build_catalog(output, *, cabins=(), wheels=(), widths=()):
     prepare_frame = cache(prepare_catalog_frame)
     built = []
@@ -49,9 +57,11 @@ def build_catalog(output, *, cabins=(), wheels=(), widths=()):
                 continue
             for wheel in wheels or WHEELSETS:
                 ports = tuple(port[0] for port in spec["ports"])
-                frame, frame_binary, centers, level = prepare_frame(width, wheel, ports)
-                doc, binary = deepcopy(frame), bytearray(frame_binary)
-                builder(doc, binary, spec, width, centers, level)
+                doc, binary = assemble_cabin(spec, builder, width, prepare_frame(width, wheel, ports))
+                controls = articulate(doc, binary, width, wheel)
+                if len(controls) != (1 if mode == "single" else 2) or any(not item["controls"] for item in controls):
+                    raise ValueError(f"Missing cabin controls for {cabin_id} {width}/{wheel}")
+                binary = compact_binary(doc, binary)
                 file = folder / f"{cabin_id}_w{width}_state1_wheel_{wheel}.glb"
                 write_glb(file, doc, binary)
                 built.append(file)

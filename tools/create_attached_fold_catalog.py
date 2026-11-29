@@ -266,6 +266,8 @@ def build_variant(output, mode, spec, names, width, wheel, profiles, steps):
         note += "侧导座随车架滑移或转动，让出收折空间。"
     if identity == "D02":
         note += "两舱同向，靠背 95°、顶篷第 1 档、腿托收起。"
+    if any(set(module.stations) == {"M", "L"} for module in modules):
+        note += "中位和低位卡座共同支承座舱，收折时连杆随车架转动。"
     if "S15" in (identity, spec.get("lower"), spec.get("upper")):
         note += "软载货舱按空舱检查。"
     if wheel == "L" and width == 650:

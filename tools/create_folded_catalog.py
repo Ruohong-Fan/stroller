@@ -56,13 +56,14 @@ def module_layout(mode, spec, names):
         if cabin_id in ("S08", "S09"):
             return [(part, names[cabin_id], cabin_id, ("M", "H")),
                     (part + "_Footrest", "成人舱脚踏", "", ("L",))]
-        return [(part, names[cabin_id], cabin_id, ("L" if cabin_id == "S15" else "M",))]
+        return [(part, names[cabin_id], cabin_id, tuple(port[0] for port in spec["ports"]))]
 
     lower, upper = spec["lower"], spec["upper"]
     front, rear = ("D02_Front", "D02_Rear") if cabin_id == "D02" else (cabin_id + "_Lower", cabin_id + "_Upper")
-    low = spec["ports"][0][0]
-    high = ("H", "M") if upper == "S01" else (spec["ports"][1][0],)
-    return [(front, "下舱 · " + names[lower], lower, (low,)),
+    low, high, *support = (port[0] for port in spec["ports"])
+    low_stations = (low,) if upper == "S01" else (low, *support)
+    high = ("H", "M") if upper == "S01" else (high,)
+    return [(front, "下舱 · " + names[lower], lower, low_stations),
             (rear, "上舱 · " + names[upper], upper, high)]
 
 
@@ -119,6 +120,8 @@ def cabin_modules(path, layout, *, rear_reversed=False):
 
         def flatten(index, parent):
             original = source["nodes"][index]
+            if original.get("extras", {}).get("foldOmit"):
+                return
             node = {**original, **overrides.get(index, {})}
             matrix = parent @ node_matrix(node)
             if reverse and original.get("name") == key:

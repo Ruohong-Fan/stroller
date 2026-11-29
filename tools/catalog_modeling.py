@@ -21,6 +21,7 @@ MATERIALS.update({
 })
 
 WIDE_ADAPTER_CABINS = {"S05", "S06", "S07"}
+DUAL_DOCK_CABINS = {"S02", "S03", "S04", "S11", "S12"}
 BODY_MOUNTS = {
     "S01": (0.130, 0.142), "S02": (0.080, 0.118),
     "S03": (0.075, 0.180), "S04": (0.075, 0.226),
@@ -152,3 +153,25 @@ def add_aux_mount(doc, binary, name, centers, level, station, target):
     mount_pair(mounts, abs(centers[station, 1][2]),
                (x - mount[0], y - mount[1], half_width))
     return attach(doc, binary, name, mounts, mount, level, station=station)
+
+
+def add_load_docks(doc, binary, name, cabin_id, width, centers, level, primary, shift):
+    """Lock the second pair of shoes into the frame and tie them to the cabin floor rails."""
+    x, y = port_position(centers, primary)
+    dx, dy = shift
+    if primary == "L":
+        # The D01 lower pod is already forward; reach its rear sill from M.
+        secondary, cabin_x, cabin_y, cabin_z = "M", .123, .075, .120
+    else:
+        secondary = "L"
+        low_x, _ = port_position(centers, secondary)
+        floor_height, half_body, forward_end = {
+            "S02": (.052, .118, -.143), "S03": (.037, .189, -.250),
+            "S04": (.037, .238, -.285), "S11": (.018, .214 if width == 550 else .243, -.310),
+            "S12": (.018, .260, -.310),
+        }[cabin_id]
+        # Place the return as vertically as the cabin's underside permits.
+        cabin_x = min(-.052, max(forward_end, low_x - x - dx))
+        cabin_y, cabin_z = floor_height, half_body
+    return add_aux_mount(doc, binary, name + "_Mount_" + secondary, centers, level,
+                         secondary, (x + dx + cabin_x, y + dy + cabin_y, cabin_z))

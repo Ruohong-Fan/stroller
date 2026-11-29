@@ -68,7 +68,7 @@ def sling_geometry():
     return {"upholstery": fabric, "canopy_stay": edging, "canopy": reinforcement, "harness": harness}
 
 
-def adult_geometry(width):
+def adult_geometry(width, *, motion=None):
     frame, pad, trim, cheek = (Geometry() for _ in range(4))
     wide = width == 650
     seat_width = 0.514 if wide else 0.438
@@ -85,8 +85,9 @@ def adult_geometry(width):
     # A moderately reclined, padded back shell with open side entry.
     back_tilt = math.radians(-10)
     back_mid = (0.205, (0.196 + back_height) / 2, 0)
-    frame.box(back_mid, (0.035, back_height - 0.174, seat_width + 0.008), back_tilt)
-    pad.box((back_mid[0] - 0.027, back_mid[1], 0),
+    back_frame, back_pad, back_trim = (frame, pad, trim) if motion is None else (Geometry(), Geometry(), Geometry())
+    back_frame.box(back_mid, (0.035, back_height - 0.174, seat_width + 0.008), back_tilt)
+    back_pad.box((back_mid[0] - 0.027, back_mid[1], 0),
             (0.044, back_height - 0.197, seat_width - 0.014), back_tilt)
     for side in (-1, 1):
         lateral = side * arm
@@ -102,8 +103,10 @@ def adult_geometry(width):
              (back_depth + 0.019, 0.290), (0.190, 0.227)], lateral, 0.024)
         pad.seat_pad(((front + 0.207) / 2, 0.334, lateral),
                      (0.173 - front, 0.039, 0.047), 0.017, 0.008, 0.0)
-        trim.beam((0.156, 0.240, side * (seat_width / 2 - 0.023)),
+        back_trim.beam((0.156, 0.240, side * (seat_width / 2 - 0.023)),
                   (0.223, back_height - 0.027, side * (seat_width / 2 - 0.023)), 0.004)
+    if motion is not None:
+        motion["backrest"] = {"shell": back_frame, "upholstery": back_pad, "canopy_stay": back_trim}
     return {"shell": frame, "upholstery": pad, "canopy_stay": trim, "mount_cheek": cheek}
 
 
@@ -141,7 +144,7 @@ def add_adult_footrest(doc, binary, name, width, centers, level):
 
 
 def build_single(doc, binary, spec, width, centers, level):
-    from catalog_modeling import add_aux_mount, add_static_cabin
+    from catalog_modeling import DUAL_DOCK_CABINS, add_aux_mount, add_load_docks, add_static_cabin
 
     cabin_id = spec["id"]
     station = {"S01": "H", "S15": "L"}.get(cabin_id, "M")
@@ -152,6 +155,8 @@ def build_single(doc, binary, spec, width, centers, level):
                      shift=shift, profile=profile)
     if cabin_id == "S01":
         add_sling_mid_mount(doc, binary, name + "_MidDocks", centers, level)
+    elif cabin_id in DUAL_DOCK_CABINS:
+        add_load_docks(doc, binary, name, cabin_id, width, centers, level, station, shift)
     elif cabin_id in ("S08", "S09"):
         x, y = port_position(centers, "M")
         add_aux_mount(doc, binary, name + "_HighDocks", centers, level, "H",

@@ -8,7 +8,7 @@ from collections import defaultdict
 from create_d02_double_seat import Geometry
 
 
-def _add_child_seat(groups, center, width, *, faces_rear=False, footrest=False):
+def _add_child_seat(groups, center, width, *, faces_rear=False, footrest=False, guards=None):
     """Build a padded seat and turn the complete insert toward the footwell."""
     parts = defaultdict(Geometry)
     shell, cloth = parts["shell"], parts["upholstery"]
@@ -68,17 +68,21 @@ def _add_child_seat(groups, center, width, *, faces_rear=False, footrest=False):
     cx, cy, cz = center
     facing = -1 if faces_rear else 1
     for material, geometry in parts.items():
-        groups[material].vertices.extend((cx + facing * x, cy + y, cz + facing * z)
+        moving = guards is not None and material == "guardrail"
+        target = Geometry() if moving else groups[material]
+        target.vertices.extend((cx + facing * x, cy + y, cz + facing * z)
                                          for x, y, z in geometry.vertices)
-        groups[material].normals.extend((facing * x, y, facing * z) for x, y, z in geometry.normals)
+        target.normals.extend((facing * x, y, facing * z) for x, y, z in geometry.normals)
+        if moving:
+            guards.append((center, facing, {material: target}))
 
 
-def _twin_seats(groups):
+def _twin_seats(groups, guards):
     # The two seats share a load pan and moulded side rails.
     groups["shell"].seat_pad((-0.036, 0.018, 0), (0.424, 0.046, 0.602), 0.061, 0.010, 0.012)
     for side in (-1, 1):
         z = side * 0.147
-        _add_child_seat(groups, (0, 0.020, z), 0.279, footrest=True)
+        _add_child_seat(groups, (0, 0.020, z), 0.279, footrest=True, guards=guards)
         groups["mount_cheek"].side_cheek(
             [(-0.206, 0.025), (-0.127, 0.097), (0.111, 0.123),
              (0.168, 0.069), (0.141, 0.006), (-0.165, -0.004)],
@@ -121,7 +125,7 @@ def _wagon_rim(half_length, half_width, corner, height, *, front_row, floor=Fals
     return ring
 
 
-def _wagon(groups, width, twin_rows, front_row):
+def _wagon(groups, width, twin_rows, front_row, guards):
     half_width = 0.293 if twin_rows else 0.247 if width == 550 else 0.276
     footwell = groups["shell"]
     floor_bottom = _wagon_rim(0.420, half_width - 0.021, 0.057, 0.013, front_row=front_row, floor=True)
@@ -169,16 +173,16 @@ def _wagon(groups, width, twin_rows, front_row):
             else:
                 supports.box((x - 0.063, 0.121, z), (0.058, 0.107, seat_width - 0.035))
                 supports.box((x + 0.063, 0.155, z), (0.061, 0.050, seat_width - 0.032))
-            _add_child_seat(groups, (x, y, z), seat_width, faces_rear=rearward)
+            _add_child_seat(groups, (x, y, z), seat_width, faces_rear=rearward, guards=guards)
 
 
-def multi_cabin_geometry(cabin_id, width, profile="standard"):
+def multi_cabin_geometry(cabin_id, width, profile="standard", *, guards=None):
     """Return material-group geometry for S10, S11 or S12."""
     groups = defaultdict(Geometry)
     if cabin_id == "S10":
-        _twin_seats(groups)
+        _twin_seats(groups, guards)
     elif cabin_id in ("S11", "S12"):
-        _wagon(groups, width, twin_rows=cabin_id == "S12", front_row=profile == "front-row")
+        _wagon(groups, width, twin_rows=cabin_id == "S12", front_row=profile == "front-row", guards=guards)
     else:
         raise ValueError(f"No multi-seat geometry for {cabin_id}")
     return dict(groups)
