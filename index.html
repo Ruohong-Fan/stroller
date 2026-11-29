@@ -1286,6 +1286,7 @@ function animateD02Poses(now) {
 // ============================================================================
 const CATALOG_CONTROL_KEY = /^[A-Za-z][A-Za-z0-9_-]{0,39}$/;
 const CATALOG_OPTION_KEY = /^[A-Za-z0-9_-]{1,40}$/;
+const catalogReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)');
 let catalogCabinMixer = null;
 let catalogCabinControls = [];
 
@@ -1308,6 +1309,25 @@ function catalogControlTime(control) {
   return Math.fround(control.action.getClip().duration * control.index / (control.options.length - 1));
 }
 
+function animateCatalogPoses(now) {
+  if (!catalogCabinMixer) return;
+  let updated = false;
+  for (const control of catalogCabinControls) {
+    const transition = control.transition;
+    if (!transition) continue;
+    const { from, to, start, duration } = transition;
+    const progress = catalogReducedMotion?.matches ? 1 : Math.max(0, Math.min(1, (now - start) / duration));
+    const eased = progress * progress * (3 - 2 * progress);
+    control.action.time = from + (to - from) * eased;
+    if (progress === 1) {
+      control.action.time = to;
+      control.transition = null;
+    }
+    updated = true;
+  }
+  if (updated) catalogCabinMixer.update(0);
+}
+
 function selectCatalogPosition(control, index) {
   if (index === control.index) return;
   control.index = index;
@@ -1315,8 +1335,16 @@ function selectCatalogPosition(control, index) {
   else state.catalogPoses.set(control.routeKey, control.options[index].key);
 
   if (control.action) {
-    control.action.time = catalogControlTime(control);
-    catalogCabinMixer.update(0);
+    const from = control.action.time;
+    const to = catalogControlTime(control);
+    const duration = control.transitionMs * Math.abs(to - from) / control.action.getClip().duration;
+    if (duration > 0 && !catalogReducedMotion?.matches) {
+      control.transition = { from, to, start: performance.now(), duration };
+    } else {
+      control.transition = null;
+      control.action.time = to;
+      catalogCabinMixer.update(0);
+    }
   }
   applyCatalogVisibility(control);
   updateCatalogPressedButtons(control);
@@ -1402,7 +1430,10 @@ function bindCatalogCabinControls(model, animations = [], loading = false) {
       const initial = Number.isInteger(spec.initial) && options[spec.initial] ? spec.initial : 0;
       const requested = options.findIndex(option => option.key === state.catalogPoses.get(routeKey));
       const index = requested < 0 ? initial : requested;
-      const control = { routeKey, label: spec.label, options, initial, index, action, visibility };
+      // Motion is opt-in for clips with checked intermediate poses.
+      const transitionMs = !visibility.length && Number.isFinite(spec.transitionMs) && spec.transitionMs > 0
+        ? spec.transitionMs : 0;
+      const control = { routeKey, label: spec.label, options, initial, index, action, visibility, transitionMs, transition: null };
       if (action) {
         action.paused = true;
         action.time = catalogControlTime(control);
@@ -2196,6 +2227,7 @@ restoreConfiguratorRoute();
 function animate(now = performance.now()) {
   requestAnimationFrame(animate);
   animateD02Poses(now);
+  animateCatalogPoses(now);
   advanceCabinFoldPlayback(now);
   controls.update();
   updateCabinFoldLabels();

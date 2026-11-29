@@ -42,67 +42,132 @@ def rounded_pad(geometry, x, y, length, width, *, depth=0.033, radius=0.043,
 
 
 MATERIALS["pet_screen"] = ([0.10, 0.22, 0.19, 0.48], 0, 0.94)
+MATERIALS["pet_zip_tape"] = ([0.080, 0.142, 0.128, 1], 0, 0.72)
+MATERIALS["pet_zip"] = ([0.46, 0.53, 0.44, 1], 0.25, 0.63)
+
+PET_DOOR_ARCH = .44
+PET_DOOR_RISE = .140
+PET_SHADE_BOW = .68
+PET_CROSS_SEGMENTS = 16
 
 
-def small_pet_roof(rim, depth, shade_start):
-    """Lay mesh and shade over one sewn perimeter with a movable transverse bow."""
-    widths = {}
-    for x, _, z in rim:
-        key = round(x, 9)
-        widths[key] = max(abs(z), widths.get(key, 0))
-    sides = sorted(widths.items())
-    # Stitch slightly inside the padded rim so the panel and base overlap.
-    front, rear = sides[0][0] + .002, sides[-1][0] - .002
-    hem = rim[0][1] - .001
-    hinge = .55
-    # Keep a vertex at each corner of the polygonal rim in every pose.
-    slices = sorted({hinge, *(i/12 for i in range(13)),
-                     *((x-front)/(rear-front) for x, _ in sides if front < x < rear)})
+def small_pet_sill(x, y, z):
+    """Dip the entry lip at the nose and leave the shell by the docks untouched."""
+    t = min(1, max(0, (-.138-x)/.058))
+    return x, y - .036*t*t*(3-2*t), z
 
-    def point(reference, step):
-        bow = math.sin(step * math.pi / 16) if 0 < step < 16 else 0
-        seam = hinge + (shade_start-hinge) * bow
-        if not bow or reference in (0, 1):
-            t = reference
-        elif reference <= hinge:
-            t = seam * reference / hinge
-        else:
-            t = seam + (1-seam) * (reference-hinge)/(1-hinge)
-        x = front + (rear-front) * t
-        (a, left), (b, right) = next((p, q) for p, q in zip(sides, sides[1:]) if p[0] <= x <= q[0])
-        half = left + (right-left) * (x-a)/(b-a) - .002
-        rise = depth * math.sin(math.pi * t) ** .6 if 0 < t < 1 else 0
-        return x, hem + rise * bow, -half * math.cos(step * math.pi / 16)
 
-    def row(reference):
-        return [point(reference, step) for step in range(17)]
+class SmallPetCanopy:
+    def __init__(self, rim):
+        border = {(round(x, 9), y, round(abs(z), 9)) for x, y, z in rim}
+        self.sides = sorted(border)
+        self.front = self.sides[0][0] + .002
+        self.rear = self.sides[-1][0] - .002
+        self.slices = sorted({PET_DOOR_ARCH, PET_SHADE_BOW, *(i/16 for i in range(17)),
+                              *((x-self.front)/(self.rear-self.front)
+                                for x, _, _ in self.sides if self.front < x < self.rear)})
+        front_slices = [t for t in self.slices if t <= PET_DOOR_ARCH]
+        self.closed = [(t/PET_DOOR_ARCH, self.door_row(t)) for t in front_slices]
 
-    roof = group("pet_screen", "pet_fabric", "canopy_rib")
-    rows = [row(reference) for reference in slices]
-    for reference, fore, aft in zip(slices, rows, rows[1:]):
-        name = "pet_screen" if reference < hinge else "pet_fabric"
-        for i in range(len(fore)-1):
-            roof[name].quad(fore[i], fore[i+1], aft[i+1], aft[i])
-    roof["canopy_rib"].tube(row(hinge), .0032, (1, 0, 0), sides=8)
-    roof["canopy_rib"].tube(row((hinge+1)/2), .0026, (1, 0, 0), sides=8)
-    return roof
+    def section(self, t):
+        x = self.front + (self.rear-self.front)*t
+        (a, ay, az), (b, by, bz) = next((p, q) for p, q in zip(self.sides, self.sides[1:])
+                                      if p[0] <= x <= q[0] and p[0] < q[0])
+        ratio = (x-a)/(b-a)
+        return x, ay+(by-ay)*ratio-.001, az+(bz-az)*ratio-.002
+
+    def point(self, t, step, rise):
+        x, y, half = self.section(t)
+        angle = math.pi*step/PET_CROSS_SEGMENTS
+        bow = math.sin(angle) if 0 < step < PET_CROSS_SEGMENTS else 0
+        return x, y+rise*bow, -half*math.cos(angle)
+
+    def door_row(self, t):
+        rise = PET_DOOR_RISE * math.sin(math.pi/2*t/PET_DOOR_ARCH)**.80
+        return [self.point(t, step, rise) for step in range(PET_CROSS_SEGMENTS+1)]
+
+    def roof(self, spread, shade):
+        def row(reference):
+            points = []
+            for step in range(PET_CROSS_SEGMENTS+1):
+                t = reference
+                if 0 < step < PET_CROSS_SEGMENTS and PET_DOOR_ARCH < reference < 1:
+                    bow = math.sin(math.pi*step/PET_CROSS_SEGMENTS)
+                    seam = PET_SHADE_BOW + (shade-PET_SHADE_BOW)*bow
+                    if reference <= PET_SHADE_BOW:
+                        t = PET_DOOR_ARCH + (seam-PET_DOOR_ARCH)*(reference-PET_DOOR_ARCH)/(PET_SHADE_BOW-PET_DOOR_ARCH)
+                    else:
+                        t = seam + (1-seam)*(reference-PET_SHADE_BOW)/(1-PET_SHADE_BOW)
+                aft = (t-PET_DOOR_ARCH)/(1-PET_DOOR_ARCH)
+                rise = PET_DOOR_RISE*math.cos(math.pi/2*aft)**.72 + spread*math.sin(math.pi*aft)
+                points.append(self.point(t, step, rise))
+            return points
+
+        roof = group("pet_screen", "pet_fabric", "canopy_rib")
+        aft_slices = [t for t in self.slices if t >= PET_DOOR_ARCH]
+        rows = [row(reference) for reference in aft_slices]
+        for reference, fore, aft in zip(aft_slices, rows, rows[1:]):
+            name = "pet_screen" if reference < PET_SHADE_BOW else "pet_fabric"
+            pet_panel_strip(roof[name], fore, aft)
+        roof["canopy_rib"].tube(row(PET_SHADE_BOW), .0032, (1, 0, 0), sides=8)
+        roof["canopy_rib"].tube(row(.84), .0026, (1, 0, 0), sides=8)
+        return roof
+
+    def door(self, progress):
+        """Take up the unzipped panel into a low roll in front of its sewn hem."""
+        rows = []
+        front = self.closed[0][1]
+        for distance, closed in self.closed:
+            angle = 2*math.pi*distance
+            forward = .009*(1-math.cos(angle)) + .008*distance
+            lift = .008*math.sin(angle) + .007*distance
+            swing = .014*math.sin(math.pi*progress)*distance
+            row = []
+            for (x, y, z), (nose, hem, hinge_z) in zip(closed, front):
+                parked_z = hinge_z*(1-.08*distance)
+                row.append((x*(1-progress)+(nose-forward)*progress-swing,
+                            y*(1-progress)+(hem+lift)*progress,
+                            z*(1-progress)+parked_z*progress))
+            rows.append(row)
+
+        pet_door = group("pet_screen", "pet_zip_tape", "pet_zip")
+        for strip, (fore, aft) in enumerate(zip(rows, rows[1:])):
+            for i in range(PET_CROSS_SEGMENTS):
+                is_edge = strip == len(rows)-2 or i in (0, PET_CROSS_SEGMENTS-1)
+                material = "pet_zip_tape" if is_edge else "pet_screen"
+                pet_door[material].quad(fore[i], fore[i+1], aft[i+1], aft[i])
+        # Paired zipper sliders move with the front flap.
+        for side in (-1, 1):
+            x, y, z = rows[-1][PET_CROSS_SEGMENTS//2 + side]
+            pet_door["pet_zip"].box((x-.003, y+.003, z), (.008, .004, .011))
+        return pet_door
+
+
+def pet_panel_strip(geometry, fore, aft):
+    for i in range(len(fore)-1):
+        geometry.quad(fore[i], fore[i+1], aft[i+1], aft[i])
+
+
+def pet_zip_outline(geometry, rows, radius):
+    path = [*(row[0] for row in rows[:-1]), *rows[-1], *(row[-1] for row in reversed(rows[:-1]))]
+    geometry.tube(path, radius, (0, 1, 0), sides=6)
 
 
 def small_pet_canopy(parts, rim, motion):
-    front = min(p[0] for p in rim)
-    for side in (-1, 1):
-        # The paired zip pulls meet at the closed front seam.
-        parts["guard_release"].beam((front, rim[0][1] + .003, side*.011),
-                                    (front-.003, rim[0][1] + .003, side*.024), .0028, sides=8)
-    frames = tuple(small_pet_roof(rim, depth, shade)
-                   for depth, shade in ((.100, .86), (.115, .52), (.133, .23)))
+    canopy_shape = SmallPetCanopy(rim)
+    parts["pet_zip_tape"] = Geometry()
+    pet_zip_outline(parts["pet_zip_tape"], [row for _, row in canopy_shape.closed], .0036)
+    frames = tuple(canopy_shape.roof(spread, shade)
+                   for spread, shade in ((-.019, .93), (0, .77), (.012, .51)))
     if motion is not None:
         motion["roof_frames"] = frames
+        motion["door_frames"] = tuple(canopy_shape.door(phase/4) for phase in range(5))
         return
-    for material, geometry in frames[-1].items():
-        target = parts.setdefault(material, Geometry())
-        target.vertices.extend(geometry.vertices)
-        target.normals.extend(geometry.normals)
+    for shape in (frames[-1], canopy_shape.door(0)):
+        for material, geometry in shape.items():
+            target = parts.setdefault(material, Geometry())
+            target.vertices.extend(geometry.vertices)
+            target.normals.extend(geometry.normals)
 
 
 def pet_cabin(cabin_id, low, *, motion=None):
@@ -119,7 +184,7 @@ def pet_cabin(cabin_id, low, *, motion=None):
         (center, floor, 0, length - 0.061, width - 0.042, 0.050),
         (center, shoulder, 0, length - 0.026, width - 0.026, 0.065),
         (center, height, 0, length, width, 0.075),
-    ], inner=parts["upholstery"])
+    ], inner=parts["upholstery"], rim_shape=small_pet_sill if cabin_id == "S02" else None)
     rim_tube(parts["pet_mesh"], rim, 0.005)
     rounded_pad(parts["upholstery"], center, pad, length - 0.079, width - 0.059, depth=0.023)
     if cabin_id == "S02":

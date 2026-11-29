@@ -64,7 +64,7 @@ def cap_loop(geometry, ring, *, top=False):
         geometry.triangle(center, ring[j if top else i], ring[i if top else j])
 
 
-def shell_loft(geometry, sections, *, thickness=0.010, inner=None):
+def shell_loft(geometry, sections, *, thickness=0.010, inner=None, rim_shape=None):
     """Join shaped cross sections into a lined container with an open top."""
     if inner is None:
         inner = geometry
@@ -75,6 +75,9 @@ def shell_loft(geometry, sections, *, thickness=0.010, inner=None):
                      max(0.005, radius - thickness))
         for i, (x, y, z, length, width, radius) in enumerate(sections)
     ]
+    if rim_shape is not None:
+        outer_rings[-1] = [rim_shape(*point) for point in outer_rings[-1]]
+        inner_rings[-1] = [rim_shape(*point) for point in inner_rings[-1]]
     for lower, upper in zip(outer_rings, outer_rings[1:]):
         joined_loops(geometry, lower, upper)
     for lower, upper in zip(inner_rings, inner_rings[1:]):
