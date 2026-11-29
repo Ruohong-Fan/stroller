@@ -48,10 +48,15 @@ MATERIALS.update({
     "pet_pivot": ([.27, .31, .28, 1], .36, .57),
     "pet_crown": ([.067, .086, .077, 1], 0, .89),
     "pet_hood_rib": ([.125, .153, .136, 1], .14, .68),
+    "pet_handle_arm": ([.12, .15, .14, 1], .22, .55),
+    "pet_handle_grip": ([.040, .052, .048, 1], 0, .80),
 })
 
 PET_DOOR_RISE = .155
 PET_CROSS_SEGMENTS = 12
+PET_HANDLE_ANGLES = (90., 0., -90.)
+PET_HANDLE_HALF_WIDTH = .171
+PET_HANDLE_REACH = .197
 
 
 class SmallPetCanopy:
@@ -60,11 +65,10 @@ class SmallPetCanopy:
         self.sides = sorted(border)
         self.front = self.sides[0][0] + .002
         self.rear = self.sides[-1][0] - .002
-        middle_x, middle_y, half = self.section(.5)
-        self.pivot = (middle_x, middle_y + .009, 0)
+        middle_x, middle_y, _ = self.section(.5)
+        self.pivot = (middle_x, middle_y + .037, 0)
         self.arch = (.483, .517)
-        self.shade_shoulder = .75
-        self.shade_span = half + .004
+        self.rear_shoulder = .75
 
     def section(self, t):
         x = self.front + (self.rear-self.front)*t
@@ -78,12 +82,12 @@ class SmallPetCanopy:
         progress = min(1., t/self.arch[0])
         rise = PET_DOOR_RISE * (.78*progress + .22*math.sin(math.pi/2*progress))
         if t > self.arch[1]:
-            # The rear shoulder follows the shade sweep, then slopes to the rim.
-            shoulder_x = self.section(self.shade_shoulder)[0]
+            # Keep headroom on the rear side before blending into the rim.
+            shoulder_x = self.section(self.rear_shoulder)[0]
             offset = min(x, shoulder_x) - self.pivot[0]
             rise = math.sqrt(PET_DOOR_RISE**2 - offset**2) - .009*min(1., (t-self.arch[1])/.07)
-            if t > self.shade_shoulder:
-                rise *= (1-t) / (1-self.shade_shoulder)
+            if t > self.rear_shoulder:
+                rise *= (1-t) / (1-self.rear_shoulder)
         return [(x, y + rise * math.sin(math.pi*i/PET_CROSS_SEGMENTS),
                  -half * math.cos(math.pi*i/PET_CROSS_SEGMENTS))
                 for i in range(PET_CROSS_SEGMENTS+1)]
@@ -92,7 +96,7 @@ class SmallPetCanopy:
         start, stop = (1., self.arch[1]) if rear else (0., self.arch[0])
         result = {start+(stop-start)*i/8 for i in range(9)}
         if rear:
-            result.add(self.shade_shoulder)
+            result.add(self.rear_shoulder)
         result.update((x-self.front)/(self.rear-self.front)
                       for x, _, _ in self.sides if min(start, stop) < (x-self.front)/(self.rear-self.front) < max(start, stop))
         return [((t-start)/(stop-start), self.mesh_row(t))
@@ -106,38 +110,27 @@ class SmallPetCanopy:
 
         middle_x, middle_y, half = self.section(.5)
         for side in (-1, 1):
-            # A pair of short coaxial hubs anchors the bows without a bar inside the pod.
-            parts["pet_zip_tape"].box((middle_x, middle_y-.012, side*(half-.004)), (.038, .036, .012))
+            # Coaxial outer bearings leave the inside of the pod unobstructed.
+            parts["pet_zip_tape"].box((middle_x, middle_y+.010, side*(half+.006)), (.036, .060, .014))
             parts["pet_pivot"].beam((middle_x, self.pivot[1], side*(half-.007)),
-                                    (middle_x, self.pivot[1], side*(half+.012)), .011, sides=10)
+                                    (middle_x, self.pivot[1], side*(PET_HANDLE_HALF_WIDTH-.004)), .012, sides=12)
             parts["pet_zip"].beam((middle_x, self.pivot[1], side*(half+.011)),
-                                  (middle_x, self.pivot[1], side*(half+.014)), .004, sides=8)
+                                  (middle_x, self.pivot[1], side*(PET_HANDLE_HALF_WIDTH+.008)), .004, sides=8)
 
-    def shade_row(self, angle):
-        x, y, z = self.pivot
-        t = math.radians(angle)
-        radius = PET_DOOR_RISE - .0035
-        return [(x - radius*math.sin(phi)*math.sin(t), y + radius*math.sin(phi)*math.cos(t),
-                 z - self.shade_span*math.cos(phi))
-                for phi in (math.pi*i/PET_CROSS_SEGMENTS for i in range(PET_CROSS_SEGMENTS+1))]
-
-    def shade(self, angles):
-        """Sew one continuous shade between the ribs of the transverse fan hinge."""
-        pieces = group("pet_crown")
-        fabric = pieces["pet_crown"]
-        for a, b in zip(angles, angles[1:]):
-            # Two intermediate sections keep the skin near the circular rib sweep.
-            rows = [self.shade_row(a+(b-a)*j/3) for j in range(4)]
-            for fore, aft in zip(rows, rows[1:]):
-                fabric.triangle(fore[0], fore[1], aft[1])
-                for i in range(1, PET_CROSS_SEGMENTS-1):
-                    fabric.quad(fore[i], fore[i+1], aft[i+1], aft[i])
-                fabric.triangle(fore[-2], fore[-1], aft[-2])
-        return pieces
-
-    def bow(self, angle):
-        parts = group("pet_hood_rib")
-        parts["pet_hood_rib"].tube(self.shade_row(angle), .0028, (1, 0, 0), sides=6)
+    def handle(self):
+        """Keep the legs outboard and let the grip park beyond either zipper hem."""
+        x, y, _ = self.pivot
+        end = PET_HANDLE_HALF_WIDTH
+        half = [(0, end), (.11, end+.004), (.72, end+.004),
+                (.84, end), (.92, end-.009), (.98, end-.026),
+                (1., .117), (1., .070)]
+        curve = [(x, y+rise*PET_HANDLE_REACH, -span) for rise, span in half] + [
+            (x, y+rise*PET_HANDLE_REACH, span) for rise, span in reversed(half)
+        ]
+        parts = group("pet_handle_arm", "pet_handle_grip")
+        parts["pet_handle_arm"].tube(curve, .0065, (1, 0, 0), sides=10)
+        parts["pet_handle_grip"].beam((x, y+PET_HANDLE_REACH, -.063),
+                                     (x, y+PET_HANDLE_REACH, .063), .011, sides=12)
         return parts
 
     def door(self, entrance, rear, progress):
@@ -193,18 +186,15 @@ def small_pet_canopy(parts, rim, motion):
     assembly = SmallPetCanopy(rim)
     parts.update(group("pet_crown", "pet_hood_rib", "pet_zip_tape", "pet_zip", "pet_pivot"))
     assembly.fixed_mesh(parts)
-    angles = ((-1., -4., -7.), (-1., -10., -20.), (-1., -17., -34.))
     doors = [(rear, assembly.entrance(rear)) for rear in (False, True)]
     if motion is not None:
-        motion["shade_frames"] = tuple(assembly.shade(pose) for pose in angles)
-        motion["shade_bows"] = (assembly.pivot, assembly.bow(0), tuple(zip(*angles)))
+        motion["carry_handle"] = (assembly.pivot, assembly.handle())
         motion["door_frames"] = [tuple(assembly.door(entrance, rear, progress)
                                        for progress in (0., .23, .60, 1.))
                                  for rear, entrance in doors]
         return
 
-    shapes = [assembly.shade(angles[-1]), *(assembly.bow(angle) for angle in angles[-1]),
-              *(assembly.door(entrance, rear, 0.) for rear, entrance in doors)]
+    shapes = [assembly.handle(), *(assembly.door(entrance, rear, 0.) for rear, entrance in doors)]
     for shape in shapes:
         for material, geometry in shape.items():
             target = parts.setdefault(material, Geometry())

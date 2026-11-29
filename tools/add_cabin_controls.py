@@ -7,7 +7,7 @@ import argparse
 import math
 from pathlib import Path
 
-from catalog_cabin_geometry import bassinet, canopy, infant_carrier, pet_cabin, seat_keyframe
+from catalog_cabin_geometry import PET_HANDLE_ANGLES, bassinet, canopy, infant_carrier, pet_cabin, seat_keyframe
 from catalog_modeling import group
 from create_d02_double_seat import (
     AXIS_X, AXIS_Y, AXIS_Z, Geometry, ROOT, clip, compose_rotations, make_seat, mesh_node, rotation, unit,
@@ -46,11 +46,12 @@ class Cabin:
         self.doc["nodes"][self.root].setdefault("children", []).append(part)
         return part
 
-    def control(self, key, label, options, initial, tracks):
+    def control(self, key, label, options, initial, tracks, *, transition_ms=None):
         name = self.name + "_" + key
         clip(self.doc, self.binary, name, tracks)
         self.entry["controls"].append({
             "key": key, "label": label, "options": list(options), "initial": initial, "clip": name,
+            **({"transitionMs": transition_ms} if transition_ms is not None else {}),
         })
 
     def hinge(self, key, label, options, parts, pivot, angles, initial=0, *, target=None):
@@ -59,13 +60,12 @@ class Cabin:
             target = self.add_part(key, parts, origin=pivot, translation=pivot, rotation=attitudes[initial])
         self.control(key, label, options, initial, [(target, "rotation", steps(len(options)), attitudes)])
 
-    def cloth(self, key, label, options, frames, initial, *, transition_ms=None, tracks=()):
+    def cloth(self, key, label, options, frames, initial, *, transition_ms=None):
         ordered = [i for i in range(len(frames)) if i != initial]
         node = self.add_part(key, frames[initial], morphs=[frames[i] for i in ordered])
         weights = [(float(i == target),) for i in range(len(frames)) for target in ordered]
-        self.control(key, label, options, initial, [*tracks, (node, "weights", steps(len(frames)), weights)])
-        if transition_ms is not None:
-            self.entry["controls"][-1]["transitionMs"] = transition_ms
+        self.control(key, label, options, initial, [(node, "weights", steps(len(frames)), weights)],
+                     transition_ms=transition_ms)
 
     def latch(self, key, label, options, part, *, initial=0, enabled=(True, False)):
         scales = [(1, 1, 1) if on else (0, 0, 0) for on in enabled]
@@ -97,14 +97,11 @@ def add_pet(cabin, cabin_id, low):
     body = pet_cabin(cabin_id, low, motion=motion)
     cabin.body(body, indexed=cabin_id == "S02")
     if cabin_id == "S02":
-        pivot, bow, angles = motion["shade_bows"]
-        tracks = []
-        for i, detents in enumerate(angles):
-            attitudes = [rotation(AXIS_Z, degrees) for degrees in detents]
-            rib = cabin.add_part(f"ShadeBow{i}", bow, origin=pivot, translation=pivot, rotation=attitudes[-1])
-            tracks.append((rib, "rotation", steps(len(detents)), attitudes))
-        cabin.cloth("cover", "遮阳篷", ("收起", "半开", "全开"), motion["shade_frames"], 2,
-                    transition_ms=400, tracks=tracks)
+        pivot, handle = motion["carry_handle"]
+        attitudes = [rotation(AXIS_Z, degrees) for degrees in PET_HANDLE_ANGLES]
+        node = cabin.add_part("CarryHandle", handle, origin=pivot, translation=pivot, rotation=attitudes[1])
+        track = (node, "rotation", steps(len(attitudes)), attitudes)
+        cabin.control("handle", "提手", ("向前放平", "直立", "向后放平"), 1, [track], transition_ms=440)
         for key, label, frames in zip(("door", "rearDoor"), ("前拉链门", "后拉链门"), motion["door_frames"]):
             cabin.cloth(key, label, ("关闭", "打开"), frames, 0, transition_ms=480)
         return
