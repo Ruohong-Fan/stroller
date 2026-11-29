@@ -13,6 +13,8 @@ from create_d02_double_seat import (
 MATERIALS.update({
     "pet_fabric": ([0.135, 0.230, 0.206, 1], 0, 0.82),
     "pet_mesh": ([0.062, 0.106, 0.100, 1], 0, 0.94),
+    "small_pet_shell": ([0.055, 0.069, 0.074, 1], 0, 0.82),
+    "small_pet_rim": ([0.104, 0.124, 0.127, 1], 0.12, 0.58),
     "cargo_fabric": ([0.266, 0.235, 0.177, 1], 0, 0.88),
     "cargo_edge": ([0.127, 0.150, 0.144, 1], 0.06, 0.66),
     "bassinet_fabric": ([0.255, 0.315, 0.344, 1], 0, 0.85),
@@ -24,7 +26,7 @@ WIDE_ADAPTER_CABINS = {"S05", "S06", "S07"}
 DUAL_DOCK_CABINS = {"S03", "S04", "S11", "S12"}
 SMALL_PET_BODY_LIFT = 0.060
 BODY_MOUNTS = {
-    "S01": (0.130, 0.142), "S02": (0.062, 0.140),
+    "S01": (0.130, 0.142), "S02": (0.062, 0.132),
     "S03": (0.075, 0.180), "S04": (0.075, 0.226),
     "S05": (0.031, 0.191), "S06": (0.076, 0.171),
     "S07": (0.080, 0.153), "S08": (0.140, 0.213),
@@ -64,7 +66,7 @@ def cap_loop(geometry, ring, *, top=False):
         geometry.triangle(center, ring[j if top else i], ring[i if top else j])
 
 
-def shell_loft(geometry, sections, *, thickness=0.010, inner=None, rim_shape=None):
+def shell_loft(geometry, sections, *, thickness=0.010, inner=None):
     """Join shaped cross sections into a lined container with an open top."""
     if inner is None:
         inner = geometry
@@ -75,9 +77,6 @@ def shell_loft(geometry, sections, *, thickness=0.010, inner=None, rim_shape=Non
                      max(0.005, radius - thickness))
         for i, (x, y, z, length, width, radius) in enumerate(sections)
     ]
-    if rim_shape is not None:
-        outer_rings[-1] = [rim_shape(*point) for point in outer_rings[-1]]
-        inner_rings[-1] = [rim_shape(*point) for point in inner_rings[-1]]
     for lower, upper in zip(outer_rings, outer_rings[1:]):
         joined_loops(geometry, lower, upper)
     for lower, upper in zip(inner_rings, inner_rings[1:]):
@@ -98,12 +97,12 @@ def group(*materials):
     return {material: Geometry() for material in materials}
 
 
-def attach(doc, binary, name, groups, anchor, level, **metadata):
+def attach(doc, binary, name, groups, anchor, level, *, indexed=False, **metadata):
     """Place a static module authored in the chassis coordinate system."""
     angle, ground = level
     c, s = math.cos(angle), math.sin(angle)
     x, y = anchor
-    node = mesh_node(doc, binary, name, groups,
+    node = mesh_node(doc, binary, name, groups, indexed=indexed,
                      translation=(c*x - s*y, s*x + c*y - ground, 0.0),
                      rotation=rotation(AXIS_Z, math.degrees(angle)),
                      **({"extras": metadata} if metadata else {}))
@@ -149,7 +148,7 @@ def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station
         mount_pair(mounts, span, (0 if cabin_id == "S02" else dx, dy + pickup_y, pickup_z))
     attach(doc, binary, name + "_Mount_" + station, mounts, mount, level, station=station)
     return attach(doc, binary, name, body_groups, (mount[0] + dx, mount[1] + dy),
-                  level, cabinId=cabin_id, station=station, profile=profile)
+                  level, indexed=cabin_id == "S02", cabinId=cabin_id, station=station, profile=profile)
 
 
 def add_aux_mount(doc, binary, name, centers, level, station, target):

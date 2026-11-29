@@ -532,7 +532,40 @@ def add_node(doc, **node):
     return index
 
 
-def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), **node):
+def index_static_geometry(doc, binary, positions, normals):
+    """Share identical serialized positions and normals while preserving triangle order."""
+    keys = {}
+    vertices, directions, indices = [], [], []
+    pack_vertex = struct.Struct("<6f").pack
+    for position, normal in zip(positions, normals):
+        key = pack_vertex(*position, *normal)
+        index = keys.get(key)
+        if index is None:
+            index = len(vertices)
+            keys[key] = index
+            vertices.append(position)
+            directions.append(normal)
+        indices.append(index)
+
+    component_type, code, index_size = (5123, "H", 2) if len(vertices) <= 65535 else (5125, "I", 4)
+    if (len(positions) - len(vertices)) * 24 <= len(indices) * index_size + 160:
+        return positions, normals, None
+    binary.extend(b"\0" * (-len(binary) % 4))
+    offset = len(binary)
+    binary.extend(struct.pack(f"<{len(indices)}{code}", *indices))
+    doc["bufferViews"].append({
+        "buffer": 0, "byteOffset": offset, "byteLength": len(binary) - offset, "target": 34963,
+    })
+    doc["accessors"].append({
+        "bufferView": len(doc["bufferViews"]) - 1, "componentType": component_type,
+        "count": len(indices), "type": "SCALAR",
+    })
+    return vertices, directions, len(doc["accessors"]) - 1
+
+
+def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), indexed=False, **node):
+    if indexed and morphs:
+        raise ValueError("Static mesh indexing does not support morph targets")
     primitives = []
     existing = {m.get("name"): i for i, m in enumerate(doc["materials"])}
     for material, geometry in groups.items():
@@ -552,11 +585,18 @@ def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), *
                 "doubleSided": True,
                 **({"alphaMode": "BLEND"} if color[3] < 1 else {}),
             })
+        positions = [sub(v, origin) for v in geometry.vertices]
+        normals = geometry.normals
+        index_accessor = None
+        if indexed:
+            positions, normals, index_accessor = index_static_geometry(doc, binary, positions, normals)
         attributes = {
-            "POSITION": accessor(doc, binary, [sub(v, origin) for v in geometry.vertices], "VEC3", vertex=True, bounds=True),
-            "NORMAL": accessor(doc, binary, geometry.normals, "VEC3", vertex=True),
+            "POSITION": accessor(doc, binary, positions, "VEC3", vertex=True, bounds=True),
+            "NORMAL": accessor(doc, binary, normals, "VEC3", vertex=True),
         }
         primitive = {"attributes": attributes, "material": existing[material_name], "mode": 4}
+        if index_accessor is not None:
+            primitive["indices"] = index_accessor
         if morphs:
             primitive["targets"] = []
             for target in morphs:

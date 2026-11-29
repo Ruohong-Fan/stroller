@@ -36,8 +36,8 @@ class Cabin:
         self.name = doc["nodes"][root]["name"]
         self.entry = {"key": key, "label": label, "controls": []}
 
-    def body(self, parts):
-        node = mesh_node(self.doc, self.binary, self.name + "_Body", parts)
+    def body(self, parts, *, indexed=False):
+        node = mesh_node(self.doc, self.binary, self.name + "_Body", parts, indexed=indexed)
         self.doc["nodes"][self.root]["mesh"] = self.doc["nodes"].pop()["mesh"]
         assert node == len(self.doc["nodes"])
 
@@ -95,7 +95,7 @@ def open_hood(cabin, key, label, parts, back, height, *, initial=2):
 def add_pet(cabin, cabin_id, low):
     motion = {}
     body = pet_cabin(cabin_id, low, motion=motion)
-    cabin.body(body)
+    cabin.body(body, indexed=cabin_id == "S02")
     if cabin_id == "S02":
         pivot, bow, angles = motion["shade_bows"]
         tracks = []

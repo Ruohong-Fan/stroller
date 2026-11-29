@@ -51,6 +51,9 @@ def build_double(doc, binary, spec, width, centers, level):
         upper_shift = (-0.064, 0.137)
     if upper == "S02":
         upper_shift = (-0.038 if upper_port == "H" else 0.0, SMALL_PET_BODY_LIFT)
+        if lower == "S15":
+            # Leave room for the deeper nose above the soft bag's rear lip.
+            upper_shift = (0.035, SMALL_PET_BODY_LIFT + 0.008)
     if upper == "S01":
         upper_shift = (0.0, 0.009)
     upper_profile = "standard"

@@ -6,7 +6,7 @@ from functools import lru_cache
 import math
 import struct
 
-from catalog_modeling import group, rim_tube, shell_loft
+from catalog_modeling import group, joined_loops, rim_tube, rounded_loop, shell_loft
 from create_d02_double_seat import Geometry, MATERIALS, ROOT, compose_rotations, cross
 from generate_wheel_variants import read_glb, read_positions
 
@@ -41,20 +41,17 @@ def rounded_pad(geometry, x, y, length, width, *, depth=0.033, radius=0.043,
         geometry.normals[before:] = [(a*c-b*s, a*s+b*c, z) for a, b, z in geometry.normals[before:]]
 
 
-MATERIALS["pet_screen"] = ([0.10, 0.22, 0.19, 0.48], 0, 0.94)
-MATERIALS["pet_zip_tape"] = ([0.080, 0.142, 0.128, 1], 0, 0.72)
-MATERIALS["pet_zip"] = ([0.46, 0.53, 0.44, 1], 0.25, 0.63)
+MATERIALS.update({
+    "pet_screen": ([.15, .23, .21, .34], 0, .94),
+    "pet_zip_tape": ([.086, .101, .095, 1], 0, .77),
+    "pet_zip": ([.48, .51, .46, 1], .25, .63),
+    "pet_pivot": ([.27, .31, .28, 1], .36, .57),
+    "pet_crown": ([.067, .086, .077, 1], 0, .89),
+    "pet_hood_rib": ([.125, .153, .136, 1], .14, .68),
+})
 
-MATERIALS["pet_pivot"] = ([0.49, 0.58, 0.54, 1], .36, .58)
-
-PET_DOOR_RISE = .140
+PET_DOOR_RISE = .155
 PET_CROSS_SEGMENTS = 12
-
-
-def small_pet_sill(x, y, z):
-    """Dip each entry lip while keeping the shell high along the side docks."""
-    t = min(1, max(0, (abs(x+.025)-.113)/.058))
-    return x, y - .036*t*t*(3-2*t), z
 
 
 class SmallPetCanopy:
@@ -63,9 +60,11 @@ class SmallPetCanopy:
         self.sides = sorted(border)
         self.front = self.sides[0][0] + .002
         self.rear = self.sides[-1][0] - .002
-        middle_x, middle_y, _ = self.section(.5)
-        self.pivot = (middle_x, middle_y + .014, 0)
-        self.arch = (.48, .52)
+        middle_x, middle_y, half = self.section(.5)
+        self.pivot = (middle_x, middle_y + .009, 0)
+        self.arch = (.483, .517)
+        self.shade_shoulder = .75
+        self.shade_span = half + .004
 
     def section(self, t):
         x = self.front + (self.rear-self.front)*t
@@ -76,8 +75,15 @@ class SmallPetCanopy:
 
     def mesh_row(self, t):
         x, y, half = self.section(t)
-        progress = min(1., t/self.arch[0], (1-t)/(1-self.arch[1]))
-        rise = PET_DOOR_RISE * math.sin(math.pi/2*progress)**.80
+        progress = min(1., t/self.arch[0])
+        rise = PET_DOOR_RISE * (.78*progress + .22*math.sin(math.pi/2*progress))
+        if t > self.arch[1]:
+            # The rear shoulder follows the shade sweep, then slopes to the rim.
+            shoulder_x = self.section(self.shade_shoulder)[0]
+            offset = min(x, shoulder_x) - self.pivot[0]
+            rise = math.sqrt(PET_DOOR_RISE**2 - offset**2) - .009*min(1., (t-self.arch[1])/.07)
+            if t > self.shade_shoulder:
+                rise *= (1-t) / (1-self.shade_shoulder)
         return [(x, y + rise * math.sin(math.pi*i/PET_CROSS_SEGMENTS),
                  -half * math.cos(math.pi*i/PET_CROSS_SEGMENTS))
                 for i in range(PET_CROSS_SEGMENTS+1)]
@@ -85,13 +91,16 @@ class SmallPetCanopy:
     def entrance(self, rear):
         start, stop = (1., self.arch[1]) if rear else (0., self.arch[0])
         result = {start+(stop-start)*i/8 for i in range(9)}
+        if rear:
+            result.add(self.shade_shoulder)
         result.update((x-self.front)/(self.rear-self.front)
                       for x, _, _ in self.sides if min(start, stop) < (x-self.front)/(self.rear-self.front) < max(start, stop))
         return [((t-start)/(stop-start), self.mesh_row(t))
                 for t in sorted(result, reverse=rear)]
 
     def fixed_mesh(self, parts):
-        pet_panel_strip(parts["pet_screen"], *(self.mesh_row(t) for t in self.arch))
+        pet_panel_strip(parts["pet_crown"], *(self.mesh_row(t) for t in self.arch))
+        parts["pet_hood_rib"].tube(self.mesh_row(.5), .0048, (1, 0, 0), sides=8)
         for rear in (False, True):
             pet_zip_outline(parts["pet_zip_tape"], [row for _, row in self.entrance(rear)], .0036)
 
@@ -107,15 +116,15 @@ class SmallPetCanopy:
     def shade_row(self, angle):
         x, y, z = self.pivot
         t = math.radians(angle)
-        radius = PET_DOOR_RISE + .005
+        radius = PET_DOOR_RISE - .0035
         return [(x - radius*math.sin(phi)*math.sin(t), y + radius*math.sin(phi)*math.cos(t),
-                 z - .155*math.cos(phi))
+                 z - self.shade_span*math.cos(phi))
                 for phi in (math.pi*i/PET_CROSS_SEGMENTS for i in range(PET_CROSS_SEGMENTS+1))]
 
     def shade(self, angles):
         """Sew one continuous shade between the ribs of the transverse fan hinge."""
-        pieces = group("pet_fabric")
-        fabric = pieces["pet_fabric"]
+        pieces = group("pet_crown")
+        fabric = pieces["pet_crown"]
         for a, b in zip(angles, angles[1:]):
             # Two intermediate sections keep the skin near the circular rib sweep.
             rows = [self.shade_row(a+(b-a)*j/3) for j in range(4)]
@@ -127,8 +136,8 @@ class SmallPetCanopy:
         return pieces
 
     def bow(self, angle):
-        parts = group("canopy_rib")
-        parts["canopy_rib"].tube(self.shade_row(angle), .0028, (1, 0, 0), sides=6)
+        parts = group("pet_hood_rib")
+        parts["pet_hood_rib"].tube(self.shade_row(angle), .0028, (1, 0, 0), sides=6)
         return parts
 
     def door(self, entrance, rear, progress):
@@ -152,15 +161,21 @@ class SmallPetCanopy:
                             z*(1-gather)+parked_z*gather))
             rows.append(row)
 
-        pet_door = group("pet_screen", "pet_zip_tape", "pet_zip")
+        pet_door = group("pet_screen", "pet_crown", "pet_zip_tape", "pet_zip")
         for strip, (fore, aft) in enumerate(zip(rows, rows[1:])):
             for i in range(PET_CROSS_SEGMENTS):
                 is_edge = strip == len(rows)-2 or i in (0, PET_CROSS_SEGMENTS-1)
-                material = "pet_zip_tape" if is_edge else "pet_screen"
+                if is_edge:
+                    material = "pet_zip_tape"
+                elif 4 <= i < PET_CROSS_SEGMENTS-4:
+                    material = "pet_crown"
+                else:
+                    material = "pet_screen"
                 pet_door[material].quad(fore[i], fore[i+1], aft[i+1], aft[i])
         for side in (-1, 1):
             x, y, z = rows[-1][PET_CROSS_SEGMENTS//2 + side]
-            pet_door["pet_zip"].box((x+.003*outward, y+.003, z), (.008, .004, .011))
+            pet_door["pet_zip"].box((x+.0045*outward, y-.002 if rear else y+.003, z),
+                                    (.008, .004, .011))
         return pet_door
 
 
@@ -176,7 +191,7 @@ def pet_zip_outline(geometry, rows, radius):
 
 def small_pet_canopy(parts, rim, motion):
     assembly = SmallPetCanopy(rim)
-    parts.update(group("pet_screen", "pet_zip_tape", "pet_zip", "pet_pivot"))
+    parts.update(group("pet_crown", "pet_hood_rib", "pet_zip_tape", "pet_zip", "pet_pivot"))
     assembly.fixed_mesh(parts)
     angles = ((-1., -4., -7.), (-1., -10., -20.), (-1., -17., -34.))
     doors = [(rear, assembly.entrance(rear)) for rear in (False, True)]
@@ -197,32 +212,47 @@ def small_pet_canopy(parts, rim, motion):
             target.normals.extend(geometry.normals)
 
 
+def small_pet_cabin(motion):
+    parts = group("small_pet_shell", "small_pet_rim", "pet_mesh", "upholstery")
+    center = -.025
+    # The long floor and upper collar belong to one continuous shell. Keep the
+    # sides close until they clear the receivers, then ease toward the collar.
+    sections = [(center, y, 0, length, width, radius) for y, length, width, radius in (
+        (-.085, .320, .211, .042), (-.080, .328, .214, .045),
+        (-.071, .332, .216, .048), (.035, .351, .216, .055),
+        (.052, .357, .216, .056), (.060, .360, .222, .058),
+        (.074, .364, .241, .060), (.091, .369, .270, .063),
+        (.107, .374, .286, .064),
+    )]
+    rim = shell_loft(parts["small_pet_shell"], sections, inner=parts["upholstery"])
+    collar = [rounded_loop(center, y, 0, length, width, radius) for y, length, width, radius in (
+        (.096, .373, .282, .063), (.099, .380, .292, .067),
+        (.106, .380, .292, .067), (.110, .374, .286, .064),
+        (.110, .367, .279, .061), (.106, .367, .279, .061),
+    )]
+    for lower, upper in zip(collar, collar[1:]):
+        joined_loops(parts["small_pet_rim"], lower, upper)
+    rim_tube(parts["pet_mesh"], rim, .005)
+    rounded_pad(parts["upholstery"], center, -.065, .294, .184, depth=.020, radius=.032)
+    small_pet_canopy(parts, rim, motion)
+    return parts
+
+
 def pet_cabin(cabin_id, low, *, motion=None):
+    if cabin_id == "S02":
+        return small_pet_cabin(motion)
     length, width, center, rim_height, top = {
-        "S02": (0.362, 0.304, -0.025, 0.155, 0.315),
         "S03": (0.620, 0.441, -0.055, 0.181, 0.388),
         "S04": (0.706, 0.543, -0.060, 0.199, 0.422),
     }[cabin_id]
     parts = group("pet_fabric", "pet_mesh", "upholstery", "canopy_rib", "guard_release")
     height = rim_height + 0.028 if low else rim_height
-    small = cabin_id == "S02"
-    floor, shoulder = (.058, .078) if small else (.045, .070)
-    sections = [
-        (center, floor, 0, length - .061, width - .042, .050),
-        (center, shoulder, 0, length - .026, width - .026, .065),
+    rim = shell_loft(parts["pet_fabric"], [
+        (center, .045, 0, length - .061, width - .042, .050),
+        (center, .070, 0, length - .026, width - .026, .065),
         (center, height, 0, length, width, 0.075),
-    ]
-    if small:
-        # Drop the main floor between the rails. The ledge stays above the side receivers.
-        sections[:0] = [(.004, -.104, 0, .280, .212, .043),
-                        (center, .055, 0, .294, .216, .048)]
-    rim = shell_loft(parts["pet_fabric"], sections, inner=parts["upholstery"],
-                     rim_shape=small_pet_sill if small else None)
+    ], inner=parts["upholstery"])
     rim_tube(parts["pet_mesh"], rim, 0.005)
-    if small:
-        rounded_pad(parts["upholstery"], .004, -.084, .254, .182, depth=.020, radius=.032)
-        small_pet_canopy(parts, rim, motion)
-        return parts
     rounded_pad(parts["upholstery"], center, .070, length - .079, width - .059, depth=.023)
     if low:
         return parts
