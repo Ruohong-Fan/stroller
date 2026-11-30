@@ -152,7 +152,9 @@ def pet_floor_landing(doc, binary, level):
 
 def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station,
                      *, shift=(0, 0), profile="standard"):
-    from catalog_cabin_geometry import cabin_geometry, pet_bowl_floor, pet_cabin, pet_roof_rim_height
+    from catalog_cabin_geometry import (
+        cabin_geometry, pet_bowl_floor, pet_bowl_roof_width, pet_cabin, pet_roof_rim_height,
+    )
 
     mount = port_position(centers, station)
     span = abs(centers[station, 1][2])
@@ -166,14 +168,15 @@ def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station
     if cabin_id in PET_LOAD_CABINS:
         floor = pet_bowl_floor(cabin_id)
         bar_x, bar_y = pet_floor_landing(doc, binary, level)
+        # Seat the symmetric floor on the existing bar, just forward of its rear curve.
+        floor_landing = floor[0] + floor[3] / 2 - .015
+        dx = bar_x - mount[0] - floor_landing
         # A tiny glTF rounding allowance keeps coplanar CAD surfaces separate.
         dy = bar_y - mount[1] - floor[1] + .000002
-        bar_x -= mount[0] + dx
-        body_groups = pet_cabin(cabin_id, profile == "low")
-        bearing = {"bearingMember": "V46_rearbar", "bearingX": bar_x}
-        single = name.endswith("_Cabin")
-        edge = .225 if cabin_id == "S03" else .275 if single else .270
-        rim = pet_roof_rim_height(cabin_id, profile == "low")
+        body_groups = pet_cabin(cabin_id, profile)
+        bearing = {"bearingMember": "V46_rearbar", "bearingX": floor_landing}
+        edge = pet_bowl_roof_width(cabin_id) / 2 + .004
+        rim = pet_roof_rim_height(cabin_id, profile)
         mounts = pet_side_mounts(span, edge, rim_landing=dy + rim)
     else:
         body_groups = cabin_geometry(cabin_id, width, profile)
@@ -205,7 +208,7 @@ def add_load_docks(doc, binary, name, cabin_id, width, centers, level, primary, 
     """Lock the second pair of shoes into the frame and tie them to the cabin floor rails."""
     if cabin_id in PET_LOAD_CABINS:
         span = abs(centers["L", 1][2])
-        edge = .194 if cabin_id == "S03" else .248
+        edge = .186 if cabin_id == "S03" else .244
         return attach(doc, binary, name + "_Mount_L", pet_side_mounts(span, edge),
                       port_position(centers, "L"), level, station="L")
     x, y = port_position(centers, primary)

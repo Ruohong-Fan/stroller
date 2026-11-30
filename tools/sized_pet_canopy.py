@@ -4,12 +4,11 @@ from bisect import bisect_right
 import math
 
 from catalog_modeling import group
-from create_d02_double_seat import Geometry, MATERIALS, cross, sub, unit
+from create_d02_double_seat import Geometry, MATERIALS
 
 
 MATERIALS.update({
-    "pet_vent_mesh": ([.17, .23, .22, .25], 0, .94),
-    "pet_vent_thread": ([.09, .13, .12, 1], 0, .91),
+    "pet_vent_mesh": ([.12, .18, .17, 1], 0, .91),
 })
 
 
@@ -17,43 +16,179 @@ def between(a, b, t):
     return tuple(u + (v - u) * t for u, v in zip(a, b))
 
 
-def weave_panel(parts, corners, across, along):
-    """Lay warp and weft onto one tensioned screen panel."""
-    screen, thread = parts["pet_vent_mesh"], parts["pet_vent_thread"]
-    a, b, c, d = corners
-    screen.quad(a, b, c, d)
-    offset = unit(cross(sub(b, a), sub(d, a)))
-    a, b, c, d = [tuple(value + .00024 * n for value, n in zip(point, offset)) for point in corners]
-    for i in range(1, across):
-        t = i / across
-        span = .023 / across
-        thread.quad(between(a, b, t - span), between(a, b, t + span),
-                    between(d, c, t + span), between(d, c, t - span))
-    for i in range(1, along):
-        t = i / along
-        span = .023 / along
-        thread.quad(between(a, d, t - span), between(b, c, t - span),
-                    between(b, c, t + span), between(a, d, t + span))
+def weave_panel(parts, rows, across=None, along=None):
+    """Fill an aperture with strands and geometry-free openings between them."""
+    mesh = parts.setdefault("pet_vent_mesh", Geometry())
+    width = max(math.dist(*row) for row in rows)
+    distances = [0.]
+    for front, rear in zip(rows, rows[1:]):
+        distances.append(distances[-1] + (math.dist(front[0], rear[0]) + math.dist(front[1], rear[1])) / 2)
+    length = distances[-1]
+    across = max(1, round(width / .016)) if across is None else across
+    along = max(1, round(length / .016)) if along is None else along
+
+    def row_at(travel):
+        i = min(len(rows) - 2, max(0, bisect_right(distances, travel) - 1))
+        scale = (travel - distances[i]) / max(1e-9, distances[i + 1] - distances[i])
+        return tuple(between(a, b, scale) for a, b in zip(rows[i], rows[i + 1]))
+
+    for column in range(1, across):
+        t = column / across
+        half = min(.00048 / max(width, .001), .33 / across)
+        for (a, b), (d, c) in zip(rows, rows[1:]):
+            mesh.quad(between(a, b, t - half), between(a, b, t + half),
+                      between(d, c, t + half), between(d, c, t - half))
+    for row in range(1, along):
+        t = length * row / along
+        half = min(.00048, length / along * .33)
+        a, b = row_at(t - half)
+        d, c = row_at(t + half)
+        mesh.quad(a, b, c, d)
 
 
-def add_fixed_mesh_wall(parts, lower, upper, *, skip):
-    """Sew the fixed front and side mesh between the bowl and the collar."""
-    for material in ("pet_vent_mesh", "pet_vent_thread", "pet_zip_tape", "small_pet_rim"):
-        parts.setdefault(material, Geometry())
-    for i, (a, d) in enumerate(zip(lower, upper)):
+def connect_panel(geometry, rows, *, inward=False):
+    for (a, b), (d, c) in zip(rows, rows[1:]):
+        face = (a, b, c, d)
+        geometry.quad(*(reversed(face) if inward else face))
+
+
+def inset_panel(rows, offset):
+    return [(between(a, b, offset), between(a, b, 1 - offset)) for a, b in rows]
+
+
+def panel_border(rows, amount):
+    def cap_at(a, b):
+        return tuple(between(u, v, min(.3, amount / max(.001, math.dist(u, v))))
+                     for u, v in zip(a, b))
+    return [cap_at(rows[0], rows[1]), *rows[1:-1], cap_at(rows[-1], rows[-2])]
+
+
+def mesh_bays(rows, post_offset):
+    """Split a long side at two matching molded load-transfer jambs."""
+    a, b = rows[-1]
+    if post_offset is None or abs(a[0] - b[0]) < .18:
+        return [rows]
+    center = (a[0]+b[0]) / 2
+    lo, hi = center-post_offset, center+post_offset
+    cuts = (lo-.014, lo+.014, hi-.014, hi+.014)
+    if a[0] > b[0]:
+        cuts = tuple(reversed(cuts))
+    bays = [[] for _ in range(len(cuts) + 1)]
+    for left, right in rows:
+        boundary = [left, *(between(left, right, (x-left[0])/(right[0]-left[0])) for x in cuts), right]
+        for bay, pair in zip(bays, zip(boundary, boundary[1:])):
+            bay.append(pair)
+    return bays
+
+
+def add_fixed_mesh_wall(parts, outer_rings, inner_rings, *, skip, post_offset=None):
+    """Replace each long body face center with a measured, lined aperture."""
+    shell, liner, collar = (parts[key] for key in ("small_pet_shell", "upholstery", "small_pet_rim"))
+    contour = len(outer_rings[0])
+    for i in range(contour):
         if i == skip:
             continue
-        j = (i + 1) % len(lower)
-        b, c = lower[j], upper[j]
-        across = max(1, round(math.dist(d, c) / .017))
-        along = max(2, round(math.dist(a, d) / .019))
-        weave_panel(parts, (a, b, c, d), across, along)
-        tape = .004 / (d[1] - a[1])
-        parts["pet_zip_tape"].quad(a, b, between(b, c, tape), between(a, d, tape))
-        parts["small_pet_rim"].beam(a, b, .003, sides=6)
-        if abs(c[0] - d[0]) > .20:
-            for t in (.075, .925):
-                parts["small_pet_rim"].beam(between(a, b, t), between(d, c, t), .005, sides=8)
+        j = (i + 1) % contour
+        outside = [(ring[i], ring[j]) for ring in outer_rings]
+        inside = [(ring[i], ring[j]) for ring in inner_rings]
+        if math.dist(*outside[-1]) < .18:
+            connect_panel(shell, outside)
+            connect_panel(liner, inside, inward=True)
+            continue
+
+        aperture = []
+        for geometry, face, inward in ((shell, outside, False), (liner, inside, True)):
+            offset = .014 / math.dist(*face[-1])
+            inset = inset_panel(face, offset)
+            opening = panel_border(inset, .010)
+            aperture.append(opening)
+            connect_panel(geometry, [(a, b) for (a, _), (b, _) in zip(face, inset)], inward=inward)
+            connect_panel(geometry, [(a, b) for (_, a), (_, b) in zip(inset, face)], inward=inward)
+            connect_panel(geometry, [inset[0], opening[0]], inward=inward)
+            connect_panel(geometry, [opening[-1], inset[-1]], inward=inward)
+
+        outside_bays, inside_bays = [mesh_bays(rows, post_offset) for rows in aperture]
+        for index, (source, backing) in enumerate(zip(outside_bays, inside_bays)):
+            if index % 2:
+                connect_panel(shell, source)
+                connect_panel(liner, backing, inward=True)
+                continue
+            weave_panel(parts, source)
+            for side in (0, 1):
+                connect_panel(collar, [(a[side], b[side]) for a, b in zip(source, backing)], inward=not side)
+            for end in (0, -1):
+                connect_panel(collar, [source[end], backing[end]], inward=end == 0)
+
+
+def rear_gate_frames(rows, *, centerline=None):
+    """Roll the two halves away from their center zipper to the rear jambs."""
+    # Carry the same bottom border line across from the fixed front wall.
+    mesh_y = rows[1][0][1] + .010
+    centerline = ([row[0][0] for row in rows] if centerline is None else centerline)
+    samples = list(zip(rows, centerline))
+    keep = [samples[0]]
+    for (a, xa), (b, xb), (c, xc) in zip(samples, samples[1:], samples[2:]):
+        fraction = (b[0][1] - a[0][1]) / (c[0][1] - a[0][1])
+        deviation = max(math.dist(q, between(u, v, fraction)) for u, q, v in zip(a, b, c))
+        if max(deviation, abs(xb - xa - (xc - xa)*fraction)) >= .0003:
+            keep.append((b, xb))
+    keep.append(samples[-1])
+    rows, centerline = zip(*keep)
+    width = max(math.dist(*row) for row in rows)
+    height = sum(math.dist(a[0], b[0]) for a, b in zip(rows, rows[1:]))
+    across = max(4, round(width / .032))
+    along = max(3, round(height / .016))
+    bottom_y, top_y = rows[0][0][1], rows[-1][0][1]
+    frames = []
+    for opened in (False, True):
+        parts = group("pet_vent_mesh", "pet_zip_tape", "pet_zip", "pet_crown")
+        for side in (0, 1):
+            jamb_run, center_run = [], []
+            for row, center_x in zip(rows, centerline):
+                jamb = row[side]
+                reach = -.014 if opened else math.dist(*row) / 2 - .001
+                leading = between(jamb, row[1 - side], reach / math.dist(*row))
+                bend = between(jamb, leading, .22)
+                if opened:
+                    drop = .005 * (jamb[1] - bottom_y) / (top_y - bottom_y)
+                    bend = (bend[0] + .011, bend[1] - drop, bend[2])
+                    leading = (leading[0] + .011, leading[1] - drop, leading[2])
+                else:
+                    bend = (center_x, bend[1], bend[2])
+                    leading = (center_x, leading[1], leading[2])
+                jamb_run.append((jamb, bend))
+                center_run.append((bend, leading))
+            for i, panel in enumerate((jamb_run, center_run)):
+                tape = parts["pet_zip_tape"]
+                trimmed = []
+                for a, b in panel:
+                    offset = min(.26, (.002 if opened else .004) / max(.001, math.dist(a, b)))
+                    if i == 0:
+                        trimmed.append((between(a, b, offset), b))
+                    else:
+                        trimmed.append((a, between(b, a, offset)))
+                screen = panel_border(trimmed, .006)
+                edge = next(n for n, row in enumerate(trimmed) if min(p[1] for p in row) > mesh_y)
+                hem_top = tuple(between(a, b, (mesh_y - a[1]) / (b[1] - a[1]))
+                                for a, b in zip(trimmed[edge - 1], trimmed[edge]))
+                screen = [hem_top, *screen[edge:]]
+                weave_panel(parts, screen, 3 if i == 0 else across - 3, along)
+                if i == 0:
+                    connect_panel(tape, [(a, b) for (a, _), (b, _) in zip(panel, trimmed)])
+                else:
+                    connect_panel(tape, [(a, b) for (_, a), (_, b) in zip(trimmed, panel)])
+                connect_panel(tape, [trimmed[0], screen[0]])
+                connect_panel(tape, [screen[-1], trimmed[-1]])
+            # Closed, the small leading hem reads as the pair of zipper tapes.
+            # Open, the same hem contains the rolled screen alongside the jamb.
+            radius = .009 if opened else .0015
+            hem = [row[1] for row in center_run]
+            parts["pet_crown"].tube(hem, radius, (1, 0, 0), sides=10, capped=False)
+            pull = between(hem[0], hem[-1], .22 if opened else .82)
+            if side:
+                parts["pet_zip"].box(pull, (.004, .014, .006))
+        frames.append(parts)
+    return tuple(frames)
 
 
 class SizedPetCanopy:
@@ -87,9 +222,8 @@ class SizedPetCanopy:
         return profile[0][1] if z < profile[0][0] else profile[-1][1]
 
     def sheet(self, parts, stop):
-        cover = parts["pet_vent_mesh"]
         tape = parts["pet_zip_tape"]
-        thread = parts["pet_vent_thread"]
+        thread = parts["pet_vent_mesh"]
         rows = []
         for t in self.rows:
             x = self.front + (stop - self.front) * t
@@ -98,25 +232,24 @@ class SizedPetCanopy:
             rows.append([(x, self.height, width) for width in z])
         for front, rear in zip(rows, rows[1:]):
             tape.quad(front[0], front[1], rear[1], rear[0])
-            cover.quad(front[1], front[2], rear[2], rear[1])
             tape.quad(front[2], front[3], rear[3], rear[2])
-        y = self.height + .00024
+        y = self.height
         half = min(self.half_max, self.half_width(stop)) - .006
-        for i in range(1, 27):
-            z = half * (i / 13.5 - 1)
+        for i in range(1, 31):
+            z = half * (i / 15.5 - 1)
             low = self.strand_end(self.front_profile, abs(z) + .0055)
             high = min(stop, self.strand_end(self.rear_profile, abs(z) + .0055))
             thread.quad((low, y, z - .00042), (low, y, z + .00042),
                         (high, y, z + .00042), (high, y, z - .00042))
-        for i in range(1, 26):
-            x = self.front + (stop - self.front) * i / 26
+        for i in range(1, 32):
+            x = self.front + (stop - self.front) * i / 32
             half = self.half_width(x) - .0055
             width = max(.00007, (stop - self.front) * .00064)
             thread.quad((x - width, y, -half), (x - width, y, half),
                         (x + width, y, half), (x + width, y, -half))
 
     def frame(self, detent):
-        parts = group("pet_vent_mesh", "pet_vent_thread", "pet_zip_tape", "pet_zip", "pet_crown")
+        parts = group("pet_vent_mesh", "pet_zip_tape", "pet_zip", "pet_crown")
         stop = (self.front + .051, self.front + self.length * .52, self.rear - .002)[detent]
         self.sheet(parts, stop)
         half = self.half_width(stop) - .003
@@ -133,7 +266,7 @@ class SizedPetCanopy:
         # The narrow rear apron joins the locked gate. It rolls up with the
         # roof and can accommodate the lower gate header beneath an upper seat.
         seam = [between(a, b, .86) for a, b in zip(upper, lower)]
-        weave_panel(parts, (*upper, *reversed(seam)), 21, 1)
+        weave_panel(parts, [upper, tuple(seam)], 23, 1)
         parts["pet_zip_tape"].quad(*seam, *reversed(lower))
         for sign in (-1, 1):
             # A matched low-profile zipper pull sits at each long edge.

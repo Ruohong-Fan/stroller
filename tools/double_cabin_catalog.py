@@ -25,12 +25,12 @@ def build_double(doc, binary, spec, width, centers, level):
                        ("S11", 650): (-0.075, 0.0),
                        ("S12", 650): (-0.110, 0.029)}[lower, width]
     if lower in PET_CABINS and upper not in PET_CABINS:
-        lower_profile = "low"
-    if lower_port == "M" and lower in ("S03", "S04", "S13", "S14"):
+        lower_profile = "low-child" if lower == "S04" and upper == "S05" else "low"
+    if lower_port == "M" and lower in ("S13", "S14"):
         # The tucked footrest still sweeps below the upper seat pan, so give
         # the rear rim of each larger lower module its own fore-aft clearance.
-        inset = {"S04": -0.223, "S13": -0.189, "S14": -0.210}
-        lower_shift = (inset.get(lower, -0.175) if upper == "S05" else -0.175, 0.012)
+        inset = {"S13": -0.189, "S14": -0.210}
+        lower_shift = (inset[lower] if upper == "S05" else -0.175, 0.012)
     if lower == "S15":
         lower_profile = "paired"
         lower_shift = (-0.020, 0.090)

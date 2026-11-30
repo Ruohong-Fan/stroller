@@ -7,7 +7,7 @@ import math
 
 from catalog_modeling import cap_loop, group, rounded_loop
 from create_d02_double_seat import AXIS_Y, AXIS_Z, Geometry, MATERIALS, add_node, compose_rotations, mesh_node, rotation
-from sized_pet_canopy import add_fixed_mesh_wall
+from sized_pet_canopy import add_fixed_mesh_wall, rear_gate_frames
 
 
 MATERIALS.update({
@@ -20,7 +20,8 @@ TREAD_GAP = .006
 TREAD_THICKNESS = .0045
 STOP_OVERLAP = .043
 FOOT_BOTTOM = -.024
-REAR_LANDING_EXTENSION = .119
+ENTRY_SILL_RISE = .043
+AXLE_GAP = .0025
 REARWARD = rotation(AXIS_Y, 180)
 
 
@@ -30,7 +31,7 @@ def face_rear(v):
     return (-x, y, -z)
 
 
-def doorway_loop(loop, half_width, jamb_return=0.):
+def doorway_loop(loop, half_width):
     """Keep both corners of the gate end, terminating at the two jambs."""
     corner = [loop[6]]
     for a, b in zip(loop[6:12], loop[7:13]):
@@ -48,7 +49,7 @@ def doorway_loop(loop, half_width, jamb_return=0.):
         idx = next(i for i, end in enumerate(distance[1:]) if goal <= end + 1e-12)
         u = (goal - distance[idx]) / (distance[idx+1] - distance[idx])
         x, y, z = (a + u*(b-a) for a, b in zip(corner[idx], corner[idx+1]))
-        arc.append((x - jamb_return * max(0, step - 2) / 3, y, z))
+        arc.append((x, y, z))
     return [*loop[:6], *arc, *((x, y, -z) for x, y, z in reversed(arc)), *loop[18:]]
 
 
@@ -64,7 +65,7 @@ def shell_sides(geometry, rings, *, inward=False):
 
 def merge_parts(parts, source, transform):
     for material, geometry in source.items():
-        target = parts[material]
+        target = parts.setdefault(material, Geometry())
         target.vertices.extend(transform(point, False) for point in geometry.vertices)
         target.normals.extend(transform(normal, True) for normal in geometry.normals)
 
@@ -72,55 +73,48 @@ def merge_parts(parts, source, transform):
 @dataclass(frozen=True)
 class PetRamp:
     pivot: tuple[float, float, float]
-    closed_angle: float
-    length: float
+    header: tuple[float, float, float]
     half_width: float
+    door: tuple
 
     @property
-    def header(self):
-        angle = math.radians(self.closed_angle)
-        x, y, z = self.pivot
-        return (x + math.sin(angle)*self.length, y + math.cos(angle)*self.length, z)
+    def length(self):
+        return .355 if self.half_width < .18 else .385
+
+    @property
+    def park(self):
+        return (-self.length-.009, -.008, 0.)
 
     @staticmethod
     def attitude(angle):
         return compose_rotations(REARWARD, rotation(AXIS_Z, angle))
 
+    def bridge(self):
+        deck = group("pet_ramp_tread", "pet_ramp_rail")
+        deck["pet_ramp_tread"].box((-self.length/2, -.002, 0.),
+                                   (self.length, .004, 2*(self.half_width-.001)))
+        for side in (-1, 1):
+            deck["pet_ramp_rail"].box((-self.length/2, -.009, side*(self.half_width-.0016)),
+                                      (self.length, .014, .0018))
+        return deck
+
     def leaf_length(self, index):
-        return self.length - .045 - .010*(index-1)
+        return self.length - (.027 + .008*index if index else 0.)
 
     def leaf(self, index):
         half = self.half_width - .003 - .0055*index
-        start = .002 if not index else .034
-        end = self.length if not index else start + self.leaf_length(index)
+        start = .002 if not index else .020
+        end = start + self.leaf_length(index)
         top = -TREAD_GAP * index
-        deck = group("small_pet_shell", "small_pet_rim", "pet_ramp_tread", "pet_ramp_rail", "pet_bearing_pad")
-        if index:
-            deck["pet_ramp_tread"].box((top-TREAD_THICKNESS/2, (start+end)/2, 0.),
-                                       (TREAD_THICKNESS, end-start, 2*half))
-        else:
-            # The leading toe blends into the sill; the thicker fascia hides
-            # the retracted leaves when the gate is upright.
-            deck["pet_ramp_tread"].side_cheek([
-                (top-.002, start), (top-TREAD_THICKNESS, start+.014),
-                (top-TREAD_THICKNESS, end), (top, end), (top, start),
-            ], 0., 2*half)
-            fascia_end = end - .005
-            deck["small_pet_shell"].box((-.0265, (.040+fascia_end)/2, 0.),
-                                       (.003, fascia_end-.040, 2*half))
-            deck["small_pet_rim"].box((-.002, end-.003, 0.), (.004, .007, 2*half))
-            deck["small_pet_rim"].box((-.028, end-.029, 0.), (.005, .018, .066))
-            deck["pet_ramp_rail"].box((-.032, end-.029, 0.), (.004, .006, .042))
-
+        deck = group("pet_ramp_tread", "pet_ramp_rail", "pet_bearing_pad")
+        deck["pet_ramp_tread"].box((top-TREAD_THICKNESS/2, (start+end)/2, 0.),
+                                   (TREAD_THICKNESS, end-start, 2*half))
         rail_end = end - (.009 if index == 3 else 0.)
-        for sign in (-1, 1):
-            deck["pet_ramp_rail"].box((top-.0024, (start+rail_end)/2, sign*(half-.0022)),
-                                      (.0068, rail_end-start, .0044))
-            if index == 0:
-                deck["small_pet_rim"].box((-.014, (start+end)/2+.015, sign*(half-.00225)),
-                                          (.025, end-start-.031, .0045))
+        for side in (-1, 1):
+            deck["pet_ramp_rail"].box((top-.0017, (start+rail_end)/2, side*(half-.002)),
+                                      (.0048, rail_end-start, .004))
         for i in range(1, 12):
-            position = start + (end-start)*i/12
+            position = start+(end-start)*i/12
             deck["pet_ramp_tread"].box((top+.00035, position, 0.),
                                        (.0015, .0025, 2*half-.023))
         if index == 3:
@@ -131,24 +125,25 @@ class PetRamp:
         return deck
 
     def add_closed(self, parts):
-        angle = math.radians(self.closed_angle)
-        c, s = math.cos(angle), math.sin(angle)
-
-        def transform(v, normal):
-            x, y, z = v
-            tx, ty, tz = (0., 0., 0.) if normal else self.pivot
-            return (tx-c*x+s*y, ty+s*x+c*y, tz-z)
-
+        x, y, z = self.pivot
+        merge_parts(parts, self.door[0], lambda v, _: v)
+        merge_parts(parts, self.bridge(),
+                    lambda v, n: v if n else (v[0]+x, v[1]+y, v[2]+z))
+        px, py, pz = self.park
         for index in range(4):
-            merge_parts(parts, self.leaf(index), transform)
+            merge_parts(parts, self.leaf(index), lambda v, n:
+                        (v[1], v[0], -v[2]) if n else (x+px+v[1], y+py+v[0], z+pz-v[2]))
 
     def deployment(self, node):
-        """Return the rotation and telescoping stroke after the gate clears the sill."""
+        """Slide a level landing past the bar before lowering the main tread."""
         x, y, _ = self.pivot
+        bar = node.get("extras", {}).get("bearingX", x)
+        bridge = max(.070, bar + .053 - x)
         qz, qw = node["rotation"][2:]
         body_angle = 2*math.atan2(qz, qw)
-        height = node["translation"][1] + math.sin(body_angle)*x + math.cos(body_angle)*y
-        length = self.leaf_length(3) + .034
+        hinge_x = x + bridge + AXLE_GAP
+        height = node["translation"][1] + math.sin(body_angle)*hinge_x + math.cos(body_angle)*y
+        length = self.leaf_length(3) + .020
         max_strokes = tuple(self.leaf_length(i)-STOP_OVERLAP for i in range(1, 4))
         max_run = length + sum(max_strokes)
         angle = max(math.radians(24), math.asin(
@@ -159,52 +154,44 @@ class PetRamp:
         draw = []
         for stroke in max_strokes:
             draw.append((draw[-1] if draw else 0.) + extension*stroke)
-        return 90. + math.degrees(angle+body_angle), tuple(draw)
+        return bridge, 90. + math.degrees(angle+body_angle), tuple(draw)
 
-
-def ramp_hull(parts, sections, half_width, *, gate_drop=0.):
-    """Make a lined shell with an uninterrupted floor and a rear doorway."""
+def ramp_hull(parts, sections, half_width):
+    """Make the same rounded envelope at both ends with a screened rear doorway."""
     gate_sections = [(*face_rear(section[:3]), *section[3:]) for section in sections]
     gate_parts = group("small_pet_shell", "upholstery", "small_pet_rim")
-    ramp = _ramp_hull(gate_parts, gate_sections, half_width, gate_drop)
-    for material, geometry in gate_parts.items():
-        target = parts.setdefault(material, Geometry())
-        target.vertices.extend(face_rear(v) for v in geometry.vertices)
-        target.normals.extend(face_rear(n) for n in geometry.normals)
+    ramp = _ramp_hull(gate_parts, gate_sections, half_width)
+    merge_parts(parts, gate_parts, lambda v, _: face_rear(v))
     return rounded_loop(*sections[-1]), ramp
 
 
-def _ramp_hull(parts, sections, half_width, gate_drop):
+def _ramp_hull(parts, sections, half_width):
     bottom = sections[0][1]
-    sill = bottom + .0355
+    sill = bottom + ENTRY_SILL_RISE
+    mesh_edge = bottom + .079
     a, b = sections[1:3]
-    u = (sill-a[1]) / (b[1]-a[1])
-    threshold = tuple(x+u*(y-x) for x, y in zip(a, b))
-    sections = [*sections[:2], threshold, *sections[2:]]
-    # Carry the floor edge aft of the rear crossbar and draw the upper rim
-    # forward over it. The locked gate follows this rear wall profile.
-    sections = [
-        (x - aft / 2, y, z, length + aft, width, radius)
-        for (x, y, z, length, width, radius), aft in zip(
-            sections, (REAR_LANDING_EXTENSION, REAR_LANDING_EXTENSION,
-                       REAR_LANDING_EXTENSION, .033, .021, 0.)
-        )
-    ]
+
+    def section_at(height):
+        u = (height-a[1])/(b[1]-a[1])
+        return tuple(x+u*(y-x) for x, y in zip(a, b))
+
+    sections = [*sections[:2], section_at(sill), section_at(mesh_edge), *sections[2:]]
     original = [rounded_loop(*section) for section in sections]
-    # Seal the angled door through the waist without moving the sidewalls.
-    returns = (0., 0., 0., .010, .010, 0.)
-    outer = [doorway_loop(loop, half_width, lip) for loop, lip in zip(original, returns)]
+    outer = [doorway_loop(loop, half_width) for loop in original]
     inner = [doorway_loop(rounded_loop(
         x, y + (.010 if idx == 0 else 0.), z, length-.020, width-.020, radius-.010
-    ), half_width, returns[idx]) for idx, (x, y, z, length, width, radius) in enumerate(sections)]
+    ), half_width) for idx, (x, y, z, length, width, radius) in enumerate(sections)]
     shell, liner, collar = (parts[name] for name in ("small_pet_shell", "upholstery", "small_pet_rim"))
-    shell_sides(shell, outer[:-1])
-    shell_sides(liner, inner[:-1], inward=True)
-    add_fixed_mesh_wall(parts, outer[-2], outer[-1], skip=DOOR_SEAM)
+    shell_sides(shell, outer[:4])
+    shell_sides(liner, inner[:4], inward=True)
+    post_offset = .157 if half_width < .18 else .112
+    add_fixed_mesh_wall(parts, outer[3:], inner[3:], skip=DOOR_SEAM, post_offset=post_offset)
+    # Close only the solid base rail. The narrow pocket above it is the exit
+    # throat for the board stack stowed between the floor pan and the mat.
     for rings, geometry, inward in ((outer, shell, False), (inner, liner, True)):
-        for lower, upper in zip(rings[:2], rings[1:3]):
-            face = (lower[DOOR_SEAM], upper[DOOR_SEAM], upper[DOOR_SEAM+1], lower[DOOR_SEAM+1])
-            geometry.quad(*(reversed(face) if inward else face))
+        lower, upper = rings[:2]
+        face = (lower[DOOR_SEAM], upper[DOOR_SEAM], upper[DOOR_SEAM+1], lower[DOOR_SEAM+1])
+        geometry.quad(*(reversed(face) if inward else face))
     for i in range(len(outer[-1])):
         if i == DOOR_SEAM:
             continue
@@ -218,40 +205,42 @@ def _ramp_hull(parts, sections, half_width, gate_drop):
     cap_loop(shell, outer[0])
     cap_loop(liner, inner[0], top=True)
 
-    nose = outer[2][DOOR_SEAM][0]-.005
-    collar_x, collar_y, _ = outer[-1][DOOR_SEAM]
-    head = collar_x+.017
-    shoulder = collar_y-.002-gate_drop
-    length = math.hypot(head-nose, shoulder-sill)
-    closed_angle = math.degrees(math.atan2(nose-head, shoulder-sill))
-    ramp = PetRamp(face_rear((nose, sill, 0.)), closed_angle, length, half_width)
-
-    collar.side_cheek([
-        (nose+.003, sill), (nose+.057, sill-.003),
-        (nose+.057, sill-.009), (nose+.003, sill-.009),
-    ], 0, 2*half_width)
-    for side in (-1, 1):
-        collar.beam((nose, sill-.002, side*(half_width-.001)),
-                    (nose, sill-.002, side*(half_width+.009)), .009, sides=10)
-    return ramp
+    nose = outer[2][DOOR_SEAM][0]
+    collar_x, collar_y, _ = original[-1][DOOR_SEAM]
+    rows = [tuple(face_rear(ring[i]) for i in (DOOR_SEAM+1, DOOR_SEAM)) for ring in outer[2:]]
+    rows[0] = tuple((x, y+.002, z) for x, y, z in rows[0])
+    rear_x = tuple(-ring[DOOR_SEAM][0] for ring in original[2:])
+    door = rear_gate_frames(rows, centerline=rear_x)
+    return PetRamp(face_rear((nose, sill, 0.)), face_rear((collar_x, collar_y-.002, 0.)), half_width, door)
 
 
 def add_ramp(cabin, design):
     nodes = cabin.doc["nodes"]
-    angle, travel = design.deployment(nodes[cabin.root])
-    pivot = add_node(cabin.doc, name=cabin.name + "_RampPivot", translation=design.pivot,
-                     rotation=design.attitude(design.closed_angle), children=[])
-    nodes[cabin.root].setdefault("children", []).append(pivot)
+    bridge, angle, travel = design.deployment(nodes[cabin.root])
+    door = cabin.add_part("RampScreenDoor", design.door[0], morphs=[design.door[1]], indexed=True)
+    drawer = cabin.add_part("RampBridge", design.bridge(), indexed=True,
+                            translation=design.pivot, children=[])
+    pivot = add_node(cabin.doc, name=cabin.name + "_RampPivot", translation=design.park,
+                     rotation=design.attitude(90.), children=[])
+    nodes[drawer]["children"].append(pivot)
     parts = []
     for index, suffix in enumerate(("Gate", "InnerLeaf", "MiddleLeaf", "ToeLeaf")):
         part = mesh_node(cabin.doc, cabin.binary, cabin.name + "_Ramp" + suffix,
                          design.leaf(index), indexed=True)
         nodes[pivot]["children"].append(part)
         parts.append(part)
-    tracks = [(pivot, "rotation", (0., .48, 1.),
-               tuple(design.attitude(a) for a in (design.closed_angle, angle, angle)))]
+    x, y, z = design.pivot
+    tracks = [
+        (door, "weights", (0., .16, 1.), ((0.,), (1.,), (1.,))),
+        (drawer, "translation", (0., .16, .38, 1.),
+         (design.pivot, design.pivot, (x+bridge, y, z), (x+bridge, y, z))),
+        (pivot, "translation", (0., .36, .62, .66, 1.),
+         (design.park, design.park, (AXLE_GAP, -.008, 0.), (AXLE_GAP, 0., 0.), (AXLE_GAP, 0., 0.))),
+        (pivot, "rotation", (0., .66, .80, 1.),
+         tuple(design.attitude(a) for a in (90., 90., angle, angle))),
+    ]
     for part, amount in zip(parts[1:], travel):
-        tracks.append((part, "translation", (0., .48, 1.),
+        tracks.append((part, "translation", (0., .80, 1.),
                        ((0., 0., 0.), (0., 0., 0.), (0., amount, 0.))))
     cabin.control("ramp", "后坡道门", ("锁闭", "放下"), 0, tracks,
-                  transition_ms=1000, frame_on_change=True)
+                  transition_ms=1200, frame_on_change=True)

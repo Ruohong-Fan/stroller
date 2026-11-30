@@ -9,7 +9,7 @@ import struct
 from catalog_modeling import group, joined_loops, rim_tube, rounded_loop, shell_loft
 from create_d02_double_seat import Geometry, MATERIALS, ROOT, compose_rotations, cross
 from generate_wheel_variants import read_glb, read_positions
-from pet_ramp import ramp_hull
+from pet_ramp import ENTRY_SILL_RISE, ramp_hull
 from sized_pet_canopy import SizedPetCanopy
 
 
@@ -224,41 +224,45 @@ def small_pet_cabin(motion):
 def pet_bowl_floor(cabin_id):
     """Exterior floor datum shared by the cabin and its bearing seats."""
     return {
-        "S03": (-.055, -.210, 0, .555, .365, .053),
-        "S04": (-.060, -.218, 0, .645, .472, .053),
+        "S03": (-.055, -.210, 0, .555, .357, .053),
+        "S04": (-.060, -.218, 0, .645, .468, .053),
     }[cabin_id]
 
 
-def pet_roof_rim_height(cabin_id, low):
-    return {"S03": .181, "S04": .199}[cabin_id] + (.028 if low else 0.)
+def pet_bowl_roof_width(cabin_id):
+    return {"S03": .396, "S04": .518}[cabin_id]
 
 
-def pet_cabin(cabin_id, low, *, motion=None):
+def pet_roof_rim_height(cabin_id, profile):
+    # The wide pod directly beneath a child seat has a little more clearance above the zipper rim.
+    return {"S03": .181, "S04": .199}[cabin_id] + {"low": .028, "low-child": .006}.get(profile, 0.)
+
+
+def pet_cabin(cabin_id, profile, *, motion=None):
     if cabin_id == "S02":
         return small_pet_cabin(motion)
-    length, width, door_half = {
-        "S03": (0.620, 0.441, 0.155),
-        "S04": (0.706, 0.543, 0.205),
+    length, door_half, shoulder_inset = {
+        "S03": (.620, .155, .010),
+        "S04": (.706, .205, .006),
     }[cabin_id]
     parts = group("small_pet_shell", "small_pet_rim", "upholstery",
                   "pet_ramp_tread", "pet_ramp_rail", "pet_bearing_pad")
     floor = pet_bowl_floor(cabin_id)
     center, floor_y, _, floor_length, floor_width, _ = floor
-    height = pet_roof_rim_height(cabin_id, low)
+    height = pet_roof_rim_height(cabin_id, profile)
+    width = pet_bowl_roof_width(cabin_id)
     # The load floor and sidewall are one bowl. Keep the waist inboard of
     # the two main rails and widen continuously toward the upper rim.
     rim, ramp = ramp_hull(parts, [
         floor,
         (center, floor_y + .010, 0, floor_length + .010, floor_width + .005, .058),
-        (center, .045, 0, length - .028, floor_width + .013, .066),
-        (center, .070, 0, length - .019, floor_width + .022, .069),
+        (center, .045, 0, length - .028, floor_width + .013 - shoulder_inset, .066),
+        (center, .070, 0, length - .019, floor_width + .022 - 1.7 * shoulder_inset, .069),
         (center, height, 0, length, width, 0.075),
-    ], door_half, gate_drop=.034 if low and cabin_id == "S04" else 0.)
-    # Keep the front edge while carrying the cushion onto the rear sill taper.
-    pad_extension = .095
-    rounded_pad(parts["upholstery"], center + pad_extension / 2, floor_y + .024,
-                floor_length - .034 + pad_extension,
-                floor_width - .029, depth=.023, radius=.042)
+    ], door_half)
+    # The slide-out landing sits just below the centered, beveled floor mat.
+    parts["upholstery"].seat_pad((center, floor_y + ENTRY_SILL_RISE + .005, 0.),
+                                 (floor_length - .034, .008, floor_width - .029), .042, .002, 0.)
     hood = SizedPetCanopy(rim, ramp)
     if motion is None:
         ramp.add_closed(parts)
@@ -446,7 +450,7 @@ def cabin_geometry(cabin_id, width, profile="standard"):
         from single_cabin_catalog import special_cabin_geometry
         return special_cabin_geometry(cabin_id, width, profile)
     if cabin_id in ("S02", "S03", "S04"):
-        return pet_cabin(cabin_id, low)
+        return pet_cabin(cabin_id, profile)
     if cabin_id == "S05":
         return child_seat(profile)
     if cabin_id == "S06":

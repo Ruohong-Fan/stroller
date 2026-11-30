@@ -532,24 +532,24 @@ def add_node(doc, **node):
     return index
 
 
-def index_static_geometry(doc, binary, positions, normals):
-    """Share identical serialized positions and normals while preserving triangle order."""
+def index_geometry(doc, binary, streams):
+    """Share vertices only when every serialized base and morph attribute matches."""
     keys = {}
-    vertices, directions, indices = [], [], []
-    pack_vertex = struct.Struct("<6f").pack
-    for position, normal in zip(positions, normals):
-        key = pack_vertex(*position, *normal)
+    unique, indices = [], []
+    vertex_bytes = len(streams) * 12
+    pack_vertex = struct.Struct(f"<{len(streams) * 3}f").pack
+    for vertex, values in enumerate(zip(*streams)):
+        key = pack_vertex(*(coordinate for value in values for coordinate in value))
         index = keys.get(key)
         if index is None:
-            index = len(vertices)
+            index = len(unique)
             keys[key] = index
-            vertices.append(position)
-            directions.append(normal)
+            unique.append(vertex)
         indices.append(index)
 
-    component_type, code, index_size = (5123, "H", 2) if len(vertices) <= 65535 else (5125, "I", 4)
-    if (len(positions) - len(vertices)) * 24 <= len(indices) * index_size + 160:
-        return positions, normals, None
+    component_type, code, index_size = (5123, "H", 2) if len(unique) <= 65535 else (5125, "I", 4)
+    if (len(indices) - len(unique)) * vertex_bytes <= len(indices) * index_size + 160:
+        return streams, None
     binary.extend(b"\0" * (-len(binary) % 4))
     offset = len(binary)
     binary.extend(struct.pack(f"<{len(indices)}{code}", *indices))
@@ -560,12 +560,10 @@ def index_static_geometry(doc, binary, positions, normals):
         "bufferView": len(doc["bufferViews"]) - 1, "componentType": component_type,
         "count": len(indices), "type": "SCALAR",
     })
-    return vertices, directions, len(doc["accessors"]) - 1
+    return [[stream[i] for i in unique] for stream in streams], len(doc["accessors"]) - 1
 
 
 def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), indexed=False, **node):
-    if indexed and morphs:
-        raise ValueError("Static mesh indexing does not support morph targets")
     primitives = []
     existing = {m.get("name"): i for i, m in enumerate(doc["materials"])}
     for material, geometry in groups.items():
@@ -585,11 +583,19 @@ def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), i
                 "doubleSided": True,
                 **({"alphaMode": "BLEND"} if color[3] < 1 else {}),
             })
-        positions = [sub(v, origin) for v in geometry.vertices]
-        normals = geometry.normals
+        streams = [[sub(v, origin) for v in geometry.vertices], geometry.normals]
+        for target in morphs:
+            shape = target[material]
+            if len(shape.vertices) != len(geometry.vertices) or len(shape.normals) != len(geometry.normals):
+                raise ValueError(f"Mismatched topology in {name} morph")
+            streams.extend((
+                [sub(a, b) for a, b in zip(shape.vertices, geometry.vertices)],
+                [sub(a, b) for a, b in zip(shape.normals, geometry.normals)],
+            ))
         index_accessor = None
         if indexed:
-            positions, normals, index_accessor = index_static_geometry(doc, binary, positions, normals)
+            streams, index_accessor = index_geometry(doc, binary, streams)
+        positions, normals, *deltas = streams
         attributes = {
             "POSITION": accessor(doc, binary, positions, "VEC3", vertex=True, bounds=True),
             "NORMAL": accessor(doc, binary, normals, "VEC3", vertex=True),
@@ -597,17 +603,12 @@ def mesh_node(doc, binary, name, groups, *, origin=(0.0, 0.0, 0.0), morphs=(), i
         primitive = {"attributes": attributes, "material": existing[material_name], "mode": 4}
         if index_accessor is not None:
             primitive["indices"] = index_accessor
-        if morphs:
-            primitive["targets"] = []
-            for target in morphs:
-                if len(target[material].vertices) != len(geometry.vertices):
-                    raise ValueError(f"Mismatched topology in {name} morph")
-                primitive["targets"].append({
-                    "POSITION": accessor(doc, binary, [sub(a,b) for a,b in zip(target[material].vertices, geometry.vertices)],
-                                         "VEC3", vertex=True, bounds=True),
-                    "NORMAL": accessor(doc, binary, [sub(a,b) for a,b in zip(target[material].normals, geometry.normals)],
-                                       "VEC3", vertex=True),
-                })
+        if deltas:
+            primitive["targets"] = [
+                {"POSITION": accessor(doc, binary, points, "VEC3", vertex=True, bounds=True),
+                 "NORMAL": accessor(doc, binary, directions, "VEC3", vertex=True)}
+                for points, directions in zip(deltas[::2], deltas[1::2])
+            ]
         primitives.append(primitive)
     mesh = {"name": name, "primitives": primitives}
     if morphs:

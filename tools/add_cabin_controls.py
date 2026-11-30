@@ -62,9 +62,9 @@ class Cabin:
             target = self.add_part(key, parts, origin=pivot, translation=pivot, rotation=attitudes[initial])
         self.control(key, label, options, initial, [(target, "rotation", steps(len(options)), attitudes)])
 
-    def cloth(self, key, label, options, frames, initial, *, transition_ms=None):
+    def cloth(self, key, label, options, frames, initial, *, transition_ms=None, indexed=False):
         ordered = [i for i in range(len(frames)) if i != initial]
-        node = self.add_part(key, frames[initial], morphs=[frames[i] for i in ordered])
+        node = self.add_part(key, frames[initial], morphs=[frames[i] for i in ordered], indexed=indexed)
         weights = [(float(i == target),) for i in range(len(frames)) for target in ordered]
         self.control(key, label, options, initial, [(node, "weights", steps(len(frames)), weights)],
                      transition_ms=transition_ms)
@@ -94,9 +94,9 @@ def open_hood(cabin, key, label, parts, back, height, *, initial=2):
     cabin.cloth(key, label, ("收起", "半开", "展开"), groups, initial)
 
 
-def add_pet(cabin, cabin_id, low):
+def add_pet(cabin, cabin_id, profile):
     motion = {}
-    body = pet_cabin(cabin_id, low, motion=motion)
+    body = pet_cabin(cabin_id, profile, motion=motion)
     cabin.body(body, indexed=True)
     if cabin_id == "S02":
         pivot, handle = motion["carry_handle"]
@@ -109,7 +109,7 @@ def add_pet(cabin, cabin_id, low):
         return
     add_ramp(cabin, motion["ramp"])
     cabin.cloth("cover", "平顶网布", ("卷起", "半开", "拉链闭合"), motion["pet_hood_frames"],
-                initial=2, transition_ms=450)
+                initial=2, transition_ms=450, indexed=True)
 
 
 def add_bassinet(cabin, low):
@@ -289,7 +289,7 @@ def articulate(doc, binary, width, wheel):
         if cabin_id == "S01":
             add_sling(cabin)
         elif cabin_id in ("S02", "S03", "S04"):
-            add_pet(cabin, cabin_id, low)
+            add_pet(cabin, cabin_id, profile)
         elif cabin_id == "S05":
             add_child(cabin, profile, width, wheel)
         elif cabin_id == "S06":
