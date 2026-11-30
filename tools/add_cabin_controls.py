@@ -95,7 +95,7 @@ def open_hood(cabin, key, label, parts, back, height, *, initial=2):
 def add_pet(cabin, cabin_id, low):
     motion = {}
     body = pet_cabin(cabin_id, low, motion=motion)
-    cabin.body(body, indexed=cabin_id == "S02")
+    cabin.body(body, indexed=True)
     if cabin_id == "S02":
         pivot, handle = motion["carry_handle"]
         attitudes = [rotation(AXIS_Z, degrees) for degrees in PET_HANDLE_ANGLES]

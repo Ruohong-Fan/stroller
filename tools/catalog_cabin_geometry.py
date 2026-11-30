@@ -219,22 +219,37 @@ def small_pet_cabin(motion):
     return parts
 
 
+def pet_bowl_floor(cabin_id):
+    """Exterior floor datum shared by the cabin and its bearing seats."""
+    return {
+        "S03": (-.055, -.210, 0, .555, .365, .053),
+        "S04": (-.060, -.218, 0, .645, .472, .053),
+    }[cabin_id]
+
+
 def pet_cabin(cabin_id, low, *, motion=None):
     if cabin_id == "S02":
         return small_pet_cabin(motion)
-    length, width, center, rim_height, top = {
-        "S03": (0.620, 0.441, -0.055, 0.181, 0.388),
-        "S04": (0.706, 0.543, -0.060, 0.199, 0.422),
+    length, width, rim_height, top = {
+        "S03": (0.620, 0.441, 0.181, 0.388),
+        "S04": (0.706, 0.543, 0.199, 0.422),
     }[cabin_id]
-    parts = group("pet_fabric", "pet_mesh", "upholstery", "canopy_rib", "guard_release")
+    parts = group("small_pet_shell", "small_pet_rim", "pet_mesh", "upholstery", "pet_fabric", "canopy_rib", "guard_release")
+    floor = pet_bowl_floor(cabin_id)
+    center, floor_y, _, floor_length, floor_width, _ = floor
     height = rim_height + 0.028 if low else rim_height
-    rim = shell_loft(parts["pet_fabric"], [
-        (center, .045, 0, length - .061, width - .042, .050),
-        (center, .070, 0, length - .026, width - .026, .065),
+    # The load floor and sidewall are one bowl. Keep the waist inboard of
+    # the two main rails and widen continuously toward the upper rim.
+    rim = shell_loft(parts["small_pet_shell"], [
+        floor,
+        (center, floor_y + .010, 0, floor_length + .010, floor_width + .005, .058),
+        (center, .045, 0, length - .028, floor_width + .013, .066),
+        (center, .070, 0, length - .019, floor_width + .022, .069),
         (center, height, 0, length, width, 0.075),
     ], inner=parts["upholstery"])
-    rim_tube(parts["pet_mesh"], rim, 0.005)
-    rounded_pad(parts["upholstery"], center, .070, length - .079, width - .059, depth=.023)
+    rim_tube(parts["small_pet_rim"], rim, 0.005)
+    rounded_pad(parts["upholstery"], center, floor_y + .024, floor_length - .034,
+                floor_width - .029, depth=.023, radius=.042)
     if low:
         return parts
 

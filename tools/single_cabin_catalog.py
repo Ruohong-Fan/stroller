@@ -9,8 +9,8 @@ from create_d02_double_seat import Geometry, port_position
 
 # Body offsets preserve each named receiver while clearing the sloping rails.
 SINGLE_BODY_OFFSETS = {
-    ("S03", 550): (-0.045, 0.075),
-    ("S04", 650): (-0.060, 0.090),
+    ("S03", 550): (-0.045, 0.028),
+    ("S04", 650): (-0.060, 0.032),
     ("S10", 650): (-0.045, 0.135),
     ("S11", 550): (-0.075, 0.073),
     ("S11", 650): (-0.075, 0.058),

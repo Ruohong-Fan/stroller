@@ -8,11 +8,13 @@ from create_d02_double_seat import (
     AXIS_Z, D02_LAND_Y, Geometry, MATERIALS, STANDARD_MOUNT_Z, add_side_mount,
     add_width_adapter, insert_shoe, mesh_node, port_position, rotation,
 )
+from universal_mount import _points
 
 
 MATERIALS.update({
     "pet_fabric": ([0.135, 0.230, 0.206, 1], 0, 0.82),
     "pet_mesh": ([0.062, 0.106, 0.100, 1], 0, 0.94),
+    "pet_bearing_pad": ([0.21, 0.29, 0.26, 1], 0, 0.78),
     "small_pet_shell": ([0.055, 0.069, 0.074, 1], 0, 0.82),
     "small_pet_rim": ([0.104, 0.124, 0.127, 1], 0.12, 0.58),
     "cargo_fabric": ([0.266, 0.235, 0.177, 1], 0, 0.88),
@@ -23,11 +25,11 @@ MATERIALS.update({
 })
 
 WIDE_ADAPTER_CABINS = {"S05", "S06", "S07"}
-DUAL_DOCK_CABINS = {"S03", "S04", "S11", "S12"}
+PET_LOAD_CABINS = {"S03", "S04"}
+DUAL_DOCK_CABINS = PET_LOAD_CABINS | {"S11", "S12"}
 SMALL_PET_BODY_LIFT = 0.060
 BODY_MOUNTS = {
     "S01": (0.130, 0.142), "S02": (0.062, 0.132),
-    "S03": (0.075, 0.180), "S04": (0.075, 0.226),
     "S05": (0.031, 0.191), "S06": (0.076, 0.171),
     "S07": (0.080, 0.153), "S08": (0.140, 0.213),
     "S09": (0.140, 0.248), "S10": (0.072, 0.256),
@@ -124,9 +126,20 @@ def mount_pair(groups, span, target, *, shoe=True):
         groups["mount_cheek"].box(landing, (0.075, 0.027, 0.033))
 
 
+def pet_side_mounts(span, edge):
+    """Bridge each receiver directly into the molded bowl wall."""
+    docks = group("mount_cheek", "mounts", "mount_shoe", "mount_pin")
+    for side in (-1, 1):
+        insert_shoe(docks["mount_shoe"], docks["mount_pin"], side, span)
+        docks["mounts"].box((0., D02_LAND_Y + .010, side * span), (.056, .020, .040))
+        docks["mount_cheek"].box((0., D02_LAND_Y + .011, side * (edge + span) / 2),
+                                  (.052, .020, span - edge + .023))
+    return docks
+
+
 def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station,
                      *, shift=(0, 0), profile="standard"):
-    from catalog_cabin_geometry import cabin_geometry
+    from catalog_cabin_geometry import cabin_geometry, pet_bowl_floor
 
     mount = port_position(centers, station)
     span = abs(centers[station, 1][2])
@@ -137,7 +150,9 @@ def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station
     dx, dy = shift
     body_groups = cabin_geometry(cabin_id, width, profile)
     mounts = group("mount_cheek", "mounts", "mount_shoe", "mount_pin")
-    if cabin_id == "S05" and not any(shift):
+    if cabin_id in PET_LOAD_CABINS:
+        mounts = pet_side_mounts(span, pet_bowl_floor(cabin_id)[4] / 2 + .018)
+    elif cabin_id == "S05" and not any(shift):
         add_side_mount(*(mounts[key] for key in ("mount_cheek", "mounts", "mount_shoe", "mount_pin")))
     else:
         pickup_y, pickup_z = BODY_MOUNTS[cabin_id]
@@ -148,7 +163,8 @@ def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station
         mount_pair(mounts, span, (0 if cabin_id == "S02" else dx, dy + pickup_y, pickup_z))
     attach(doc, binary, name + "_Mount_" + station, mounts, mount, level, station=station)
     return attach(doc, binary, name, body_groups, (mount[0] + dx, mount[1] + dy),
-                  level, indexed=cabin_id == "S02", cabinId=cabin_id, station=station, profile=profile)
+                  level, indexed=cabin_id == "S02" or cabin_id in PET_LOAD_CABINS,
+                  cabinId=cabin_id, station=station, profile=profile)
 
 
 def add_aux_mount(doc, binary, name, centers, level, station, target):
@@ -164,9 +180,11 @@ def add_load_docks(doc, binary, name, cabin_id, width, centers, level, primary, 
     """Lock the second pair of shoes into the frame and tie them to the cabin floor rails."""
     x, y = port_position(centers, primary)
     dx, dy = shift
+    if cabin_id in PET_LOAD_CABINS:
+        add_pet_load_support(doc, binary, name, cabin_id, centers, level, (x + dx, y + dy))
+        return
     low_x, _ = port_position(centers, "L")
     floor_height, half_body, forward_end = {
-        "S03": (.037, .189, -.250), "S04": (.037, .238, -.285),
         "S11": (.018, .214 if width == 550 else .243, -.310),
         "S12": (.018, .260, -.310),
     }[cabin_id]
@@ -174,3 +192,43 @@ def add_load_docks(doc, binary, name, cabin_id, width, centers, level, primary, 
     cabin_x = min(-.052, max(forward_end, low_x - x - dx))
     return add_aux_mount(doc, binary, name + "_Mount_L", centers, level,
                          "L", (x + dx + cabin_x, y + dy + floor_height, half_body))
+
+
+def add_pet_load_support(doc, binary, name, cabin_id, centers, level, anchor):
+    """Tie the bowl into the low shoes and rest its rear on the existing crossbar."""
+    from catalog_cabin_geometry import pet_bowl_floor
+
+    floor_x, floor_y, _, floor_length, floor_width, _ = pet_bowl_floor(cabin_id)
+    low_mount = port_position(centers, "L")
+    span = abs(centers["L", 1][2])
+    attach(doc, binary, name + "_Mount_L", pet_side_mounts(span, floor_width / 2 + .002),
+           low_mount, level, station="L")
+
+    rearbar = next(node for node in doc["nodes"] if node.get("name", "").split(".")[0] == "V46_rearbar")
+    angle, ground = level
+    c, s = math.cos(angle), math.sin(angle)
+    bar_section = [(c*u + s*(v + ground) - anchor[0], -s*u + c*(v + ground) - anchor[1])
+                   for u, v, _ in _points(doc, binary, rearbar)]
+    # A rising rear face releases the bar aft as the frame starts to fold.
+    slope = .68
+    land_x, land_y = max(bar_section, key=lambda point: point[1] - slope * point[0])
+    support_x = min(land_x, floor_x + floor_length / 2 - .030)
+    toe, heel = land_x - .012, land_x + .014
+
+    def bearing_y(x):
+        # Allow 0.25 mm of seating travel against the rubber pad under load.
+        return land_y + slope * (x - land_x) + .00025
+
+    rest = group("small_pet_shell", "pet_bearing_pad")
+    for side in (-1, 1):
+        z = side * floor_width * .27
+        rest["small_pet_shell"].side_cheek([
+            (support_x - .073, floor_y + .003), (support_x + .025, floor_y + .003),
+            (heel, bearing_y(heel) + .007), (toe, bearing_y(toe) + .007),
+        ], z, .031)
+        rest["pet_bearing_pad"].side_cheek([
+            (toe, bearing_y(toe) + .007), (heel, bearing_y(heel) + .007),
+            (heel, bearing_y(heel)), (toe, bearing_y(toe)),
+        ], z, .032)
+    attach(doc, binary, name + "_RearBarRest", rest, anchor, level,
+           indexed=True, bearingMember="V46_rearbar")
