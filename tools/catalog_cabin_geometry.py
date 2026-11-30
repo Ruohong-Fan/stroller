@@ -9,6 +9,8 @@ import struct
 from catalog_modeling import group, joined_loops, rim_tube, rounded_loop, shell_loft
 from create_d02_double_seat import Geometry, MATERIALS, ROOT, compose_rotations, cross
 from generate_wheel_variants import read_glb, read_positions
+from pet_ramp import ramp_hull
+from sized_pet_canopy import SizedPetCanopy
 
 
 def canopy(groups, sections, fabric="canopy"):
@@ -230,55 +232,36 @@ def pet_bowl_floor(cabin_id):
 def pet_cabin(cabin_id, low, *, motion=None):
     if cabin_id == "S02":
         return small_pet_cabin(motion)
-    length, width, rim_height, top = {
-        "S03": (0.620, 0.441, 0.181, 0.388),
-        "S04": (0.706, 0.543, 0.199, 0.422),
+    length, width, rim_height, door_half = {
+        "S03": (0.620, 0.441, 0.181, 0.155),
+        "S04": (0.706, 0.543, 0.199, 0.205),
     }[cabin_id]
-    parts = group("small_pet_shell", "small_pet_rim", "pet_mesh", "upholstery", "pet_fabric", "canopy_rib", "guard_release")
+    parts = group("small_pet_shell", "small_pet_rim", "upholstery",
+                  "pet_ramp_tread", "pet_ramp_rail", "pet_bearing_pad")
     floor = pet_bowl_floor(cabin_id)
     center, floor_y, _, floor_length, floor_width, _ = floor
     height = rim_height + 0.028 if low else rim_height
     # The load floor and sidewall are one bowl. Keep the waist inboard of
     # the two main rails and widen continuously toward the upper rim.
-    rim = shell_loft(parts["small_pet_shell"], [
+    rim, ramp = ramp_hull(parts, [
         floor,
         (center, floor_y + .010, 0, floor_length + .010, floor_width + .005, .058),
         (center, .045, 0, length - .028, floor_width + .013, .066),
         (center, .070, 0, length - .019, floor_width + .022, .069),
         (center, height, 0, length, width, 0.075),
-    ], inner=parts["upholstery"])
-    rim_tube(parts["small_pet_rim"], rim, 0.005)
+    ], door_half)
     rounded_pad(parts["upholstery"], center, floor_y + .024, floor_length - .034,
                 floor_width - .029, depth=.023, radius=.042)
-    if low:
-        return parts
-
-    cover = parts if motion is None else group("pet_fabric", "canopy_rib", "pet_mesh", "guard_release")
-    fore, aft = center - length / 2 + 0.056, center + length / 2 - 0.055
-    half = width * 0.491
-    canopy(cover, [
-        (fore, height + 0.051, half * .89, (top-height)*.48),
-        (fore + length * .21, height + 0.077, half * .87, top-height-.077),
-        (aft, height + .049, half * .84, (top-height)*.48),
-    ], fabric="pet_fabric")
-    mesh = cover["pet_mesh"]
-    for side in (-1, 1):
-        for i in range(12):
-            x = fore + (aft - fore) * i / 11
-            mesh.beam((x, height, side * half), (x, height + .054, side * half * .867), .0017, sides=5)
-        for i in range(1, 5):
-            t = i / 5
-            mesh.beam((fore, height+.053*t, side*half*(1-.112*t)),
-                      (aft, height+.049*t, side*half*(1-.147*t)), .0017, sides=5)
-        mesh.beam((fore, height, side * half), (fore, height+.055, side*half*.89), .005)
-        mesh.beam((aft, height, side * half), (aft, height+.050, side*half*.84), .005)
-        cover["guard_release"].beam((fore + .025, height + .047, side * half * .9),
-                                    (fore + .025, height + .035, side * half * .93), .003, sides=6)
-    for i in range(12):
-        t = -0.87 + 1.74 * i / 11
-        mesh.beam((fore - 0.022, height, t * half), (fore, height+.052, t*half*.89), .0017, sides=5)
-    if motion is not None:
-        motion["cover"] = (cover, aft, height)
+    hood = SizedPetCanopy(rim, low, ramp)
+    if motion is None:
+        ramp.add_closed(parts)
+        for material, geometry in hood.frame(2).items():
+            target = parts.setdefault(material, Geometry())
+            target.vertices.extend(geometry.vertices)
+            target.normals.extend(geometry.normals)
+    else:
+        motion["ramp"] = ramp
+        motion["pet_hood_frames"] = tuple(hood.frame(detent) for detent in range(3))
     return parts
 
 

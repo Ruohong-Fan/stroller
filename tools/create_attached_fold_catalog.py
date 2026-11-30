@@ -35,6 +35,7 @@ class Travel:
     angle: float = 0
     turn_by: float = 1
     move_by: float = 1
+    release: float = 0
 
 
 def easing(progress, ending):
@@ -45,8 +46,11 @@ def easing(progress, ending):
 def motion_matrix(reference_inverse, frame, travel, progress):
     turn = math.radians(travel.angle * easing(progress, travel.turn_by))
     shift = easing(progress, travel.move_by)
+    # The captured guides raise a crossbar-seated floor off its bearing before
+    # the folding chassis sweeps the crossbar rearward.
+    release = travel.release * min(1., progress / .045) * (1. - easing(max(0., progress - .045), .32))
     c, s = math.cos(turn), math.sin(turn)
-    slide = np.array([[c, -s, 0, travel.x*shift], [s, c, 0, travel.y*shift],
+    slide = np.array([[c, -s, 0, travel.x*shift], [s, c, 0, travel.y*shift + release],
                       [0, 0, 1, 0], [0, 0, 0, 1]], dtype=float)
     return frame @ slide @ reference_inverse
 
@@ -268,6 +272,8 @@ def build_variant(output, mode, spec, names, width, wheel, profiles, steps):
         note += "两舱同向，靠背 95°、顶篷第 1 档、腿托收起。"
     if any(set(module.stations) == {"M", "L"} for module in modules):
         note += "中位和低位卡座共同支承座舱，收折时连杆随车架转动。"
+    if any(module.cabin_id in ("S03", "S04") for module in modules):
+        note += "坡道门锁闭、通风篷收起，舱底先离开横杆再随车收折。"
     if "S15" in (identity, spec.get("lower"), spec.get("upper")):
         note += "软载货舱按空舱检查。"
     if wheel == "L" and width == 650:

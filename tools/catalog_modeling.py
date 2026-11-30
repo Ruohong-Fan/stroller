@@ -126,7 +126,7 @@ def mount_pair(groups, span, target, *, shoe=True):
         groups["mount_cheek"].box(landing, (0.075, 0.027, 0.033))
 
 
-def pet_side_mounts(span, edge):
+def pet_side_mounts(span, edge, *, rim_drop=0.):
     """Bridge each receiver directly into the molded bowl wall."""
     docks = group("mount_cheek", "mounts", "mount_shoe", "mount_pin")
     for side in (-1, 1):
@@ -134,12 +134,40 @@ def pet_side_mounts(span, edge):
         docks["mounts"].box((0., D02_LAND_Y + .010, side * span), (.056, .020, .040))
         docks["mount_cheek"].box((0., D02_LAND_Y + .011, side * (edge + span) / 2),
                                   (.052, .020, span - edge + .023))
+        if rim_drop:
+            docks["mount_cheek"].box((0., D02_LAND_Y + .002 - rim_drop / 2, side * edge),
+                                      (.052, rim_drop + .014, .023))
     return docks
+
+
+def pet_floor_landing(doc, binary, level):
+    """Return the top of the existing rear crossbar in chassis coordinates."""
+    bar = next(node for node in doc["nodes"] if node.get("name", "").split(".")[0] == "V46_rearbar")
+    angle, ground = level
+    c, s = math.cos(angle), math.sin(angle)
+    return max(((c*x + s*(y + ground), -s*x + c*(y + ground))
+                for x, y, _ in _points(doc, binary, bar)), key=lambda point: point[1])
+
+
+def pet_floor_return(shell, cabin_id, bar_x):
+    """Continue the molded floor beneath the rear wall to the crossbar."""
+    from catalog_cabin_geometry import pet_bowl_floor
+
+    center, floor_y, _, length, width, radius = pet_bowl_floor(cabin_id)
+    rear = center + length / 2
+    if bar_x + .008 <= rear:
+        return
+    # The raised aft face leaves room for the crossbar to move out from
+    # under the floor as the captured cabin begins to fold.
+    shell.side_cheek([
+        (rear - radius, floor_y + .037), (bar_x + .023, floor_y + .014),
+        (bar_x + .006, floor_y), (rear - radius, floor_y),
+    ], 0., width * .57)
 
 
 def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station,
                      *, shift=(0, 0), profile="standard"):
-    from catalog_cabin_geometry import cabin_geometry, pet_bowl_floor
+    from catalog_cabin_geometry import cabin_geometry, pet_bowl_floor, pet_cabin
 
     mount = port_position(centers, station)
     span = abs(centers[station, 1][2])
@@ -148,13 +176,25 @@ def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station
         span = STANDARD_MOUNT_Z
 
     dx, dy = shift
-    body_groups = cabin_geometry(cabin_id, width, profile)
     mounts = group("mount_cheek", "mounts", "mount_shoe", "mount_pin")
+    bearing = {}
     if cabin_id in PET_LOAD_CABINS:
-        mounts = pet_side_mounts(span, pet_bowl_floor(cabin_id)[4] / 2 + .018)
-    elif cabin_id == "S05" and not any(shift):
-        add_side_mount(*(mounts[key] for key in ("mount_cheek", "mounts", "mount_shoe", "mount_pin")))
+        floor = pet_bowl_floor(cabin_id)
+        bar_x, bar_y = pet_floor_landing(doc, binary, level)
+        # A tiny glTF rounding allowance keeps coplanar CAD surfaces separate.
+        dy = bar_y - mount[1] - floor[1] + .000002
+        bar_x -= mount[0] + dx
+        body_groups = pet_cabin(cabin_id, profile == "low")
+        pet_floor_return(body_groups["small_pet_shell"], cabin_id, bar_x)
+        bearing = {"bearingMember": "V46_rearbar", "bearingX": bar_x}
+        single = name.endswith("_Cabin")
+        edge = .225 if cabin_id == "S03" else .275 if single else .270
+        mounts = pet_side_mounts(span, edge, rim_drop=.028 if single and cabin_id == "S03" else 0.)
     else:
+        body_groups = cabin_geometry(cabin_id, width, profile)
+    if cabin_id == "S05" and not any(shift):
+        add_side_mount(*(mounts[key] for key in ("mount_cheek", "mounts", "mount_shoe", "mount_pin")))
+    elif cabin_id not in PET_LOAD_CABINS:
         pickup_y, pickup_z = BODY_MOUNTS[cabin_id]
         if cabin_id == "S15" and profile == "paired":
             pickup_z = 0.105
@@ -164,7 +204,7 @@ def add_static_cabin(doc, binary, name, cabin_id, width, centers, level, station
     attach(doc, binary, name + "_Mount_" + station, mounts, mount, level, station=station)
     return attach(doc, binary, name, body_groups, (mount[0] + dx, mount[1] + dy),
                   level, indexed=cabin_id == "S02" or cabin_id in PET_LOAD_CABINS,
-                  cabinId=cabin_id, station=station, profile=profile)
+                  cabinId=cabin_id, station=station, profile=profile, **bearing)
 
 
 def add_aux_mount(doc, binary, name, centers, level, station, target):
@@ -178,11 +218,13 @@ def add_aux_mount(doc, binary, name, centers, level, station, target):
 
 def add_load_docks(doc, binary, name, cabin_id, width, centers, level, primary, shift):
     """Lock the second pair of shoes into the frame and tie them to the cabin floor rails."""
+    if cabin_id in PET_LOAD_CABINS:
+        span = abs(centers["L", 1][2])
+        edge = .194 if cabin_id == "S03" else .248
+        return attach(doc, binary, name + "_Mount_L", pet_side_mounts(span, edge),
+                      port_position(centers, "L"), level, station="L")
     x, y = port_position(centers, primary)
     dx, dy = shift
-    if cabin_id in PET_LOAD_CABINS:
-        add_pet_load_support(doc, binary, name, cabin_id, centers, level, (x + dx, y + dy))
-        return
     low_x, _ = port_position(centers, "L")
     floor_height, half_body, forward_end = {
         "S11": (.018, .214 if width == 550 else .243, -.310),
@@ -192,43 +234,3 @@ def add_load_docks(doc, binary, name, cabin_id, width, centers, level, primary, 
     cabin_x = min(-.052, max(forward_end, low_x - x - dx))
     return add_aux_mount(doc, binary, name + "_Mount_L", centers, level,
                          "L", (x + dx + cabin_x, y + dy + floor_height, half_body))
-
-
-def add_pet_load_support(doc, binary, name, cabin_id, centers, level, anchor):
-    """Tie the bowl into the low shoes and rest its rear on the existing crossbar."""
-    from catalog_cabin_geometry import pet_bowl_floor
-
-    floor_x, floor_y, _, floor_length, floor_width, _ = pet_bowl_floor(cabin_id)
-    low_mount = port_position(centers, "L")
-    span = abs(centers["L", 1][2])
-    attach(doc, binary, name + "_Mount_L", pet_side_mounts(span, floor_width / 2 + .002),
-           low_mount, level, station="L")
-
-    rearbar = next(node for node in doc["nodes"] if node.get("name", "").split(".")[0] == "V46_rearbar")
-    angle, ground = level
-    c, s = math.cos(angle), math.sin(angle)
-    bar_section = [(c*u + s*(v + ground) - anchor[0], -s*u + c*(v + ground) - anchor[1])
-                   for u, v, _ in _points(doc, binary, rearbar)]
-    # A rising rear face releases the bar aft as the frame starts to fold.
-    slope = .68
-    land_x, land_y = max(bar_section, key=lambda point: point[1] - slope * point[0])
-    support_x = min(land_x, floor_x + floor_length / 2 - .030)
-    toe, heel = land_x - .012, land_x + .014
-
-    def bearing_y(x):
-        # Allow 0.25 mm of seating travel against the rubber pad under load.
-        return land_y + slope * (x - land_x) + .00025
-
-    rest = group("small_pet_shell", "pet_bearing_pad")
-    for side in (-1, 1):
-        z = side * floor_width * .27
-        rest["small_pet_shell"].side_cheek([
-            (support_x - .073, floor_y + .003), (support_x + .025, floor_y + .003),
-            (heel, bearing_y(heel) + .007), (toe, bearing_y(toe) + .007),
-        ], z, .031)
-        rest["pet_bearing_pad"].side_cheek([
-            (toe, bearing_y(toe) + .007), (heel, bearing_y(heel) + .007),
-            (heel, bearing_y(heel)), (toe, bearing_y(toe)),
-        ], z, .032)
-    attach(doc, binary, name + "_RearBarRest", rest, anchor, level,
-           indexed=True, bearingMember="V46_rearbar")

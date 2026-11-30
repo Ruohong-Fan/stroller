@@ -443,8 +443,8 @@ const WHEEL_SPECS = {
 const SINGLE_CABINS = [
   { id: 'S01', name: '儿童轻便布兜', widths: [380], ports: ['HIGH', 'MID'], portLabel: '高＋中 · 软侧固定', children: 1, desc: '窄档 380 专用，连接高、中两组接口，通过软性侧边固定，适合轻便旅行场景。' },
   { id: 'S02', name: '小宠舱', widths: [380], ports: ['MID'], portLabel: '中位接口', children: 0, desc: '窄档 380 专用小宠座舱，舱体下半部的双侧卡座接入车架中位。' },
-  { id: 'S03', name: '中宠舱', widths: [550], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '中档 550 专用。深底平舱由中位卡座锁定，前部接低位卡座，后部由底部横杆辅助支承。' },
-  { id: 'S04', name: '大宠舱', widths: [650], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0, desc: '宽档 650 专用。深底平舱由中位卡座锁定，前部接低位卡座，后部由底部横杆辅助支承。' },
+  { id: 'S03', name: '中宠舱', widths: [550], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0 },
+  { id: 'S04', name: '大宠舱', widths: [650], ports: ['MID', 'LOW'], portLabel: '中＋低双接口', children: 0 },
   { id: 'S05', name: '单儿童坐席', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '主用模式为中档 550；宽档 650 模式下自动匹配短加宽转接件。' },
   { id: 'S06', name: '婴儿睡篮', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '平躺式高定婴儿睡篮，中档 550 为主，宽档 650 使用短加宽转接件。' },
   { id: 'S07', name: '婴儿提篮', widths: [550, 650], ports: ['MID'], portLabel: '中位接口', children: 1, desc: '车载/推车两用婴儿提篮，中档 550 为主，宽档 650 配短加宽转接件。' },
@@ -1309,9 +1309,23 @@ function catalogControlTime(control) {
   return Math.fround(control.action.getClip().duration * control.index / (control.options.length - 1));
 }
 
+function fitCatalogPosition(action, time) {
+  const current = action.time;
+  sceneBounds = new THREE.Box3().setFromObject(strollerRoot);
+  if (current !== time) {
+    action.time = time;
+    catalogCabinMixer.update(0);
+    sceneBounds.union(new THREE.Box3().setFromObject(strollerRoot));
+    action.time = current;
+    catalogCabinMixer.update(0);
+  }
+  fitPreview();
+}
+
 function animateCatalogPoses(now) {
   if (!catalogCabinMixer) return;
   let updated = false;
+  let settledFit = null;
   for (const control of catalogCabinControls) {
     const transition = control.transition;
     if (!transition) continue;
@@ -1322,10 +1336,12 @@ function animateCatalogPoses(now) {
     if (progress === 1) {
       control.action.time = to;
       control.transition = null;
+      if (control.frameOnChange && control.index === control.initial) settledFit = control.action;
     }
     updated = true;
   }
   if (updated) catalogCabinMixer.update(0);
+  if (settledFit) fitCatalogPosition(settledFit, settledFit.time);
 }
 
 function selectCatalogPosition(control, index) {
@@ -1344,6 +1360,9 @@ function selectCatalogPosition(control, index) {
       control.transition = null;
       control.action.time = to;
       catalogCabinMixer.update(0);
+    }
+    if (control.frameOnChange && (!control.transition || index !== control.initial)) {
+      fitCatalogPosition(control.action, to);
     }
   }
   applyCatalogVisibility(control);
@@ -1433,7 +1452,8 @@ function bindCatalogCabinControls(model, animations = [], loading = false) {
       // Motion is opt-in for clips with checked intermediate poses.
       const transitionMs = !visibility.length && Number.isFinite(spec.transitionMs) && spec.transitionMs > 0
         ? spec.transitionMs : 0;
-      const control = { routeKey, label: spec.label, options, initial, index, action, visibility, transitionMs, transition: null };
+      const control = { routeKey, label: spec.label, options, initial, index, action, visibility,
+        transitionMs, transition: null, frameOnChange: spec.frameOnChange === true };
       if (action) {
         action.paused = true;
         action.time = catalogControlTime(control);
@@ -2025,6 +2045,8 @@ function updateProductHeader(cabinPreview = null) {
     description = frameWidth === 650
       ? '宽档保留中档卡座，每座左右各加一块独立加宽转接件。座舱为概念设计。'
       : '中档通过座舱两侧的一体式卡座直接连接车架。座舱为概念设计。';
+  } else if (['S03', 'S04'].includes(spec?.lower || spec?.id)) {
+    description = '宠舱底板直接贴在后横杆上。放下坡道门并收起通风篷，可从车头进出。';
   }
   if (isFoldedCabin) posture = state.cabinFoldState === 3 ? '折叠后' : '折叠中';
   if (cabinPreview && !isFoldedCabin) {

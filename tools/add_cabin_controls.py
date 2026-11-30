@@ -7,13 +7,14 @@ import argparse
 import math
 from pathlib import Path
 
-from catalog_cabin_geometry import PET_HANDLE_ANGLES, bassinet, canopy, infant_carrier, pet_cabin, seat_keyframe
-from catalog_modeling import group
+from catalog_cabin_geometry import PET_HANDLE_ANGLES, bassinet, infant_carrier, pet_cabin, seat_keyframe
+from catalog_modeling import group, pet_floor_return
 from create_d02_double_seat import (
     AXIS_X, AXIS_Y, AXIS_Z, Geometry, ROOT, clip, compose_rotations, make_seat, mesh_node, rotation, unit,
 )
 from generate_wheel_variants import read_glb, write_glb
 from multi_cabin_geometry import multi_cabin_geometry
+from pet_ramp import add_ramp
 from single_cabin_catalog import adult_geometry, sling_geometry
 
 
@@ -46,12 +47,13 @@ class Cabin:
         self.doc["nodes"][self.root].setdefault("children", []).append(part)
         return part
 
-    def control(self, key, label, options, initial, tracks, *, transition_ms=None):
+    def control(self, key, label, options, initial, tracks, *, transition_ms=None, frame_on_change=False):
         name = self.name + "_" + key
         clip(self.doc, self.binary, name, tracks)
         self.entry["controls"].append({
             "key": key, "label": label, "options": list(options), "initial": initial, "clip": name,
             **({"transitionMs": transition_ms} if transition_ms is not None else {}),
+            **({"frameOnChange": True} if frame_on_change else {}),
         })
 
     def hinge(self, key, label, options, parts, pivot, angles, initial=0, *, target=None):
@@ -95,6 +97,9 @@ def open_hood(cabin, key, label, parts, back, height, *, initial=2):
 def add_pet(cabin, cabin_id, low):
     motion = {}
     body = pet_cabin(cabin_id, low, motion=motion)
+    bearing = cabin.doc["nodes"][cabin.root]["extras"].get("bearingX")
+    if bearing is not None:
+        pet_floor_return(body["small_pet_shell"], cabin_id, bearing)
     cabin.body(body, indexed=True)
     if cabin_id == "S02":
         pivot, handle = motion["carry_handle"]
@@ -105,19 +110,9 @@ def add_pet(cabin, cabin_id, low):
         for key, label, frames in zip(("door", "rearDoor"), ("前拉链门", "后拉链门"), motion["door_frames"]):
             cabin.cloth(key, label, ("关闭", "打开"), frames, 0, transition_ms=480)
         return
-    if not low:
-        open_hood(cabin, "cover", "通风篷", *motion["cover"])
-        return
-    height, half, leading = {
-        "S03": (.209, .186, -.294), "S04": (.227, .232, -.338),
-    }[cabin_id]
-    # Low stacked pods use a short front access section below the upper mounting plane.
-    # The folded sleeve sits directly on the front rim instead of hinging up into the other cabin.
-    sections = group("canopy", "canopy_rib")
-    canopy(sections, [(leading, height+.002, half*.85, .008),
-                      (leading+.072, height+.003, half, .016),
-                      (leading+.144, height+.002, half, .009)])
-    open_hood(cabin, "cover", "前部开口篷", sections, leading, height, initial=0)
+    add_ramp(cabin, motion["ramp"])
+    cabin.cloth("cover", "通风篷", ("收起", "半开", "闭合"), motion["pet_hood_frames"],
+                initial=2, transition_ms=450)
 
 
 def add_bassinet(cabin, low):

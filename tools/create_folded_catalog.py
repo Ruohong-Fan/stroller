@@ -116,6 +116,8 @@ def cabin_modules(path, layout, *, rear_reversed=False):
         if key in ("D02_Front", "D02_Rear"):
             for component, time in (("backrest", 0), ("canopy", 0), ("legrest", 0 if reverse else 1)):
                 overrides.update(seat_keyframe(source, source_binary, f"{key}_{component}", time))
+        elif cabin_id in ("S03", "S04"):
+            overrides.update(seat_keyframe(source, source_binary, f"{key}_cover", 0))
         flat = []
 
         def flatten(index, parent):
