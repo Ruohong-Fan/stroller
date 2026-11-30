@@ -273,7 +273,7 @@ def build_variant(output, mode, spec, names, width, wheel, profiles, steps):
     if any(set(module.stations) == {"M", "L"} for module in modules):
         note += "中位和低位卡座共同支承座舱，收折时连杆随车架转动。"
     if any(module.cabin_id in ("S03", "S04") for module in modules):
-        note += "坡道门锁闭、通风篷收起，舱底先离开横杆再随车收折。"
+        note += "后坡道门锁闭、平顶网布卷起，舱底先离开横杆再随车收折。"
     if "S15" in (identity, spec.get("lower"), spec.get("upper")):
         note += "软载货舱按空舱检查。"
     if wheel == "L" and width == 650:

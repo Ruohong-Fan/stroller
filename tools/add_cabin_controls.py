@@ -8,7 +8,7 @@ import math
 from pathlib import Path
 
 from catalog_cabin_geometry import PET_HANDLE_ANGLES, bassinet, infant_carrier, pet_cabin, seat_keyframe
-from catalog_modeling import group, pet_floor_return
+from catalog_modeling import group
 from create_d02_double_seat import (
     AXIS_X, AXIS_Y, AXIS_Z, Geometry, ROOT, clip, compose_rotations, make_seat, mesh_node, rotation, unit,
 )
@@ -97,9 +97,6 @@ def open_hood(cabin, key, label, parts, back, height, *, initial=2):
 def add_pet(cabin, cabin_id, low):
     motion = {}
     body = pet_cabin(cabin_id, low, motion=motion)
-    bearing = cabin.doc["nodes"][cabin.root]["extras"].get("bearingX")
-    if bearing is not None:
-        pet_floor_return(body["small_pet_shell"], cabin_id, bearing)
     cabin.body(body, indexed=True)
     if cabin_id == "S02":
         pivot, handle = motion["carry_handle"]
@@ -111,7 +108,7 @@ def add_pet(cabin, cabin_id, low):
             cabin.cloth(key, label, ("关闭", "打开"), frames, 0, transition_ms=480)
         return
     add_ramp(cabin, motion["ramp"])
-    cabin.cloth("cover", "通风篷", ("收起", "半开", "闭合"), motion["pet_hood_frames"],
+    cabin.cloth("cover", "平顶网布", ("卷起", "半开", "拉链闭合"), motion["pet_hood_frames"],
                 initial=2, transition_ms=450)
 
 

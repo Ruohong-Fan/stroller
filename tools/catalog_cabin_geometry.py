@@ -229,18 +229,22 @@ def pet_bowl_floor(cabin_id):
     }[cabin_id]
 
 
+def pet_roof_rim_height(cabin_id, low):
+    return {"S03": .181, "S04": .199}[cabin_id] + (.028 if low else 0.)
+
+
 def pet_cabin(cabin_id, low, *, motion=None):
     if cabin_id == "S02":
         return small_pet_cabin(motion)
-    length, width, rim_height, door_half = {
-        "S03": (0.620, 0.441, 0.181, 0.155),
-        "S04": (0.706, 0.543, 0.199, 0.205),
+    length, width, door_half = {
+        "S03": (0.620, 0.441, 0.155),
+        "S04": (0.706, 0.543, 0.205),
     }[cabin_id]
     parts = group("small_pet_shell", "small_pet_rim", "upholstery",
                   "pet_ramp_tread", "pet_ramp_rail", "pet_bearing_pad")
     floor = pet_bowl_floor(cabin_id)
     center, floor_y, _, floor_length, floor_width, _ = floor
-    height = rim_height + 0.028 if low else rim_height
+    height = pet_roof_rim_height(cabin_id, low)
     # The load floor and sidewall are one bowl. Keep the waist inboard of
     # the two main rails and widen continuously toward the upper rim.
     rim, ramp = ramp_hull(parts, [
@@ -249,10 +253,13 @@ def pet_cabin(cabin_id, low, *, motion=None):
         (center, .045, 0, length - .028, floor_width + .013, .066),
         (center, .070, 0, length - .019, floor_width + .022, .069),
         (center, height, 0, length, width, 0.075),
-    ], door_half)
-    rounded_pad(parts["upholstery"], center, floor_y + .024, floor_length - .034,
+    ], door_half, gate_drop=.034 if low and cabin_id == "S04" else 0.)
+    # Keep the front edge while carrying the cushion onto the rear sill taper.
+    pad_extension = .095
+    rounded_pad(parts["upholstery"], center + pad_extension / 2, floor_y + .024,
+                floor_length - .034 + pad_extension,
                 floor_width - .029, depth=.023, radius=.042)
-    hood = SizedPetCanopy(rim, low, ramp)
+    hood = SizedPetCanopy(rim, ramp)
     if motion is None:
         ramp.add_closed(parts)
         for material, geometry in hood.frame(2).items():
