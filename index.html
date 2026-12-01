@@ -2048,6 +2048,9 @@ function updateProductHeader(cabinPreview = null) {
   } else if (['S03', 'S04'].includes(spec?.lower || spec?.id)) {
     description = '前后和两侧的面板用网眼布通风。平顶网布可卷起，从车尾放下坡道进出。';
   }
+  if (isCabinMode() && [spec?.id, spec?.lower, spec?.upper].some(id => id === 'S06' || id === 'S07')) {
+    description = [description, '睡篮和提篮默认面向推车人，方便观察宝宝。'].filter(Boolean).join(' ');
+  }
   if (isFoldedCabin) posture = state.cabinFoldState === 3 ? '折叠后' : '折叠中';
   if (cabinPreview && !isFoldedCabin) {
     const modelSize = new THREE.Box3().setFromObject(cabinPreview).getSize(new THREE.Vector3());

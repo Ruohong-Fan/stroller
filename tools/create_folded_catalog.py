@@ -118,6 +118,11 @@ def cabin_modules(path, layout, *, rear_reversed=False):
                 overrides.update(seat_keyframe(source, source_binary, f"{key}_{component}", time))
         elif cabin_id in ("S03", "S04"):
             overrides.update(seat_keyframe(source, source_binary, f"{key}_cover", 0))
+        elif cabin_id in ("S06", "S07"):
+            overrides.update(seat_keyframe(source, source_binary, f"{key}_canopy", 0))
+            if cabin_id == "S07":
+                lower = any(source["nodes"][i].get("extras", {}).get("profile") == "low" for i in roots)
+                overrides.update(seat_keyframe(source, source_binary, f"{key}_handle", 0 if lower else 1))
         flat = []
 
         def flatten(index, parent):

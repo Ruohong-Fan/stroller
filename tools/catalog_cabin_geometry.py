@@ -276,9 +276,12 @@ def pet_cabin(cabin_id, profile, *, motion=None):
     return parts
 
 
+INFANT_RIM_CENTERS = {"S06": -.027, "S07": -.011}
+
+
 def bassinet(low, *, motion=None):
     parts = group("bassinet_fabric", "liner", "canopy", "canopy_rib", "shell", "guardrail")
-    x = -0.027
+    x = INFANT_RIM_CENTERS["S06"]
     rim = shell_loft(parts["bassinet_fabric"], [
         (x, .045, 0, .608, .329, .109),
         (x, .081, 0, .682, .369, .126),
@@ -306,7 +309,7 @@ def infant_carrier(low, *, motion=None):
     rim = shell_loft(parts["carrier_shell"], [
         (.004, .033, 0, .410, .268, .085),
         (-.004, .087, 0, .514, .322, .128),
-        (-.011, .187, 0, .540, .354, .132),
+        (INFANT_RIM_CENTERS["S07"], .187, 0, .540, .354, .132),
     ], thickness=.014, inner=parts["upholstery"])
     rim_tube(parts["guard_dock"], rim, .006)
     rounded_pad(parts["liner"], -.056, .108, .352, .265, depth=.028, radius=.048, pitch=.14)

@@ -7,7 +7,9 @@ import argparse
 import math
 from pathlib import Path
 
-from catalog_cabin_geometry import PET_HANDLE_ANGLES, bassinet, infant_carrier, pet_cabin, seat_keyframe
+from catalog_cabin_geometry import (
+    INFANT_RIM_CENTERS, PET_HANDLE_ANGLES, bassinet, infant_carrier, pet_cabin, rotate_vec, seat_keyframe,
+)
 from catalog_modeling import group
 from create_d02_double_seat import (
     AXIS_X, AXIS_Y, AXIS_Z, Geometry, ROOT, clip, compose_rotations, make_seat, mesh_node, rotation, unit,
@@ -115,19 +117,20 @@ def add_pet(cabin, cabin_id, profile):
 def add_bassinet(cabin, low):
     motion = {}
     cabin.body(bassinet(low, motion=motion))
-    open_hood(cabin, "canopy", "顶篷", *motion["canopy"])
+    open_hood(cabin, "canopy", "顶篷", *motion["canopy"], initial=0)
 
 
 def add_carrier(cabin, low):
     motion = {}
     cabin.body(infant_carrier(low, motion=motion))
-    open_hood(cabin, "canopy", "顶篷", *motion["canopy"])
+    open_hood(cabin, "canopy", "顶篷", *motion["canopy"], initial=0)
     grip, x, y = motion["handle"]
     if low:
-        options, angles = ("收拢", "抬起"), (0, 12)
+        # Keep the short lower hoop clear of its own canopy in both detents.
+        options, angles, initial = ("收拢", "抬起"), (24, 42), 0
     else:
-        options, angles = ("提携", "前翻", "收拢"), (0, 24, 56)
-    cabin.hinge("handle", "提手", options, grip, (x, y, 0), angles)
+        options, angles, initial = ("提携", "前翻", "收拢"), (0, 24, 56), 2
+    cabin.hinge("handle", "提手", options, grip, (x, y, 0), angles, initial)
 
 
 def add_sling(cabin):
@@ -281,6 +284,13 @@ def articulate(doc, binary, width, wheel):
         cabin_id = extra.get("cabinId")
         if not cabin_id:
             continue
+        if cabin_id in INFANT_RIM_CENTERS:
+            # Turn about the center of the rim so the basin keeps its place
+            # between the handle and the neighboring module.
+            level = node["rotation"]
+            offset = rotate_vec(level, (2 * INFANT_RIM_CENTERS[cabin_id], 0., 0.))
+            node["translation"] = [a + b for a, b in zip(node["translation"], offset)]
+            node["rotation"] = compose_rotations(level, rotation(AXIS_Y, 180))
         role = node["name"].split("_")[-1]
         label = {"Lower": "下舱 · ", "Upper": "上舱 · "}.get(role, "") + LABELS[cabin_id]
         cabin = Cabin(doc, binary, root, role, label)
