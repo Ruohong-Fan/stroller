@@ -1481,6 +1481,17 @@ function bindCatalogCabinControls(model, animations = [], loading = false) {
 // ============================================================================
 let renderToken = 0;
 
+function hideUnusedCabinConnectors(model, ports) {
+  const occupied = new Set(ports.map(port => port[0]));
+  model.traverse(node => {
+    const name = node.userData.name ?? node.name;
+    const station = /^Universal_Cabin_Receiver_([HML])_-?1$/.exec(name)?.[1] ??
+      /^narrow-open_host_-?1_([HML])(?:\.?\d+)?$/.exec(name)?.[1];
+    // Keep the nodes available to the folding animation.
+    if (station && !occupied.has(station)) node.visible = false;
+  });
+}
+
 async function updateScene() {
   const currentToken = ++renderToken;
   d02FacingFallback = state.cabinMode === 'double' && state.selectedId === 'D02' && state.cabinFoldState === 1 &&
@@ -1537,6 +1548,7 @@ async function updateScene() {
       const cabinModel = await loadSelected(cacheKey, getCabinPaths(mode, spec.id));
       if (currentToken !== renderToken) return;
       if (cabinModel) {
+        hideUnusedCabinConnectors(cabinModel, spec.ports);
         nextGroup.add(cabinModel);
         const animations = cadAssetCache.get(cacheKey)?.animations || [];
         if (state.cabinFoldState === 1) {
